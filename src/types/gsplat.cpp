@@ -1596,7 +1596,15 @@ void Gsplat::render(Camera* _camera, glm::mat4 _model, bool _sort) {
     // free units. Standalone (non-borrowed) gsplats have no such samplers, so
     // starting from 0 is correct there.
     size_t texStart = m_borrowedShader ? m_shader->textureIndex : 0;
-    m_shader->use();
+    // A borrowed shader has already been bound and fed by the scene pass this
+    // frame. Calling use() again makes Shader::updateUniforms() re-bind every
+    // sampler unit it remembers -- including u_gsplatTex's unit from the
+    // *previous* frame, which this frame may have been given to another texture
+    // (e.g. a per-model `model,<name>,texture,...` override). That bound the
+    // packed splat data over it, so the sampler read "rainbow" noise. Only bind
+    // when it isn't the current program (first use, or after a reload).
+    if (!m_borrowedShader || !m_shader->inUse())
+        m_shader->use();
     m_shader->textureIndex = texStart;
 
     glBindVertexArray(m_vao);
