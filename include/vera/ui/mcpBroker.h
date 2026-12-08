@@ -1,5 +1,9 @@
 #pragma once
 
+#if defined(__EMSCRIPTEN__)
+#error "VERA's MCP support is native only: it isn't compiled for WASM. Guard its use with #if !defined(__EMSCRIPTEN__) and expose commands through exported functions instead"
+#endif
+
 #include <string>
 
 namespace vera {

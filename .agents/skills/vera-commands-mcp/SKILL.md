@@ -98,7 +98,13 @@ Document the flags in the app's usage text and docs: `--mcp`, `--mcp-listen`, `-
 
 ## 5. WASM
 
-There is no MCP transport in WASM. Export the command runner instead, and add `_command` to `EXPORTED_FUNCTIONS`, with `ccall`/`cwrap` in `EXPORTED_RUNTIME_METHODS`:
+MCP is **not compiled for WASM**, so modules stay small:
+- VERA leaves the `mcp*.cpp` sources out of the library under Emscripten;
+- the `mcp*.h` headers raise `#error` if included.
+
+Keep every MCP include, flag and call inside `#if !defined(__EMSCRIPTEN__)`. Export the command runner instead:
+- add `_command` to `EXPORTED_FUNCTIONS`;
+- add `ccall`/`cwrap` to `EXPORTED_RUNTIME_METHODS`.
 
 ```cpp
 #ifdef __EMSCRIPTEN__

@@ -26,7 +26,7 @@ Build options:
 - `ENABLE_LIBAV` (default `ON`): FFmpeg audio/video streams.
 - Building VERA on its own also builds `examples/`.
 
-`vera-mcp` (the standalone MCP broker) is built next to the app binary, in `${CMAKE_BINARY_DIR}`. It isn't built for Emscripten or Windows.
+`vera-mcp` (the standalone MCP broker) is built next to the app binary, in `${CMAKE_BINARY_DIR}`. It isn't built for Emscripten or Windows. With Emscripten the MCP sources aren't compiled at all; see [WASM: commands only, no MCP](#wasm-commands-only-no-mcp).
 
 ---
 
@@ -105,7 +105,18 @@ The id is reported in:
 | `--mcp-broker` | No window. Run `vera::runMcpBroker("<app>", version)` and return its exit code. Handle it **before** any window/GL init. |
 | `--mcp-id <id>` | Explicit instance id (optional). |
 
-All of these are native-only: wrap them in `#if !defined(__EMSCRIPTEN__)`. In WASM, export a `command(line)` function instead (see the skill).
+### WASM: commands only, no MCP
+
+MCP support is **native only**:
+- `mcpServer.cpp`, `mcpRegistry.cpp` and `mcpBroker.cpp` are left out of the library when building with Emscripten;
+- `vera-mcp` isn't built for Emscripten;
+- including `mcpServer.h`, `mcpRegistry.h` or `mcpBroker.h` in a WASM build is a compile error.
+
+This keeps WASM modules small. Web pages drive the app through plain exported functions instead, the lightest and most atomic interface:
+- export a `command(line)` function built on `executeCommand()` (see the skill);
+- add it to `EXPORTED_FUNCTIONS`.
+
+So in apps, wrap every MCP include, flag and call in `#if !defined(__EMSCRIPTEN__)`. `command.h` and `commandQueue.h` work on every platform.
 
 ### How agents use it
 

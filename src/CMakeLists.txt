@@ -53,9 +53,6 @@ set(VERA_SOURCES
     ${SOURCE_FOLDER}/window.cpp
     ${SOURCE_FOLDER}/ui/command.cpp
     ${SOURCE_FOLDER}/ui/commandQueue.cpp
-    ${SOURCE_FOLDER}/ui/mcpServer.cpp
-    ${SOURCE_FOLDER}/ui/mcpRegistry.cpp
-    ${SOURCE_FOLDER}/ui/mcpBroker.cpp
     ${SOURCE_FOLDER}/gl/gl.cpp 
     ${SOURCE_FOLDER}/gl/fbo.cpp
     ${SOURCE_FOLDER}/gl/vbo.cpp
@@ -118,6 +115,15 @@ if (NOT IS_BROADCOM_GLES2)
     list(APPEND VERA_SOURCES ${SOURCE_FOLDER}/types/gsplat.cpp)
 else()
     message(STATUS "Excluding gsplat.cpp - requires OpenGL ES 3.0+ (BROADCOM uses ES 2.0)")
+endif()
+
+# MCP (agent) support is native only: WASM builds keep just the commands (command.cpp,
+# commandQueue.cpp) so modules stay small; web pages call them through exported functions
+if (NOT EMSCRIPTEN)
+    list(APPEND VERA_SOURCES
+        ${SOURCE_FOLDER}/ui/mcpServer.cpp
+        ${SOURCE_FOLDER}/ui/mcpRegistry.cpp
+        ${SOURCE_FOLDER}/ui/mcpBroker.cpp)
 endif()
 
 # C++ LIBRAY
