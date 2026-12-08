@@ -50,6 +50,8 @@ Build options:
 | Built-in shaders | `shaders/*.h` | Default/error/scene/billboard/FXAA/plot/gsplat shader sources. |
 | **Commands & MCP** | `ui/command.h`, `ui/commandQueue.h`, `ui/mcpServer.h`, `ui/mcpRegistry.h`, `ui/mcpBroker.h` | Text command system, MCP server, and multi-instance broker (below). |
 
+**Angles are radians** throughout the C++ API, as in P5/GLM/GLSL: `rotate`, `perspective(fovy, …)`, `Camera::setFOV/getFOV` (vertical FOV, default 40° = `glm::radians(40.0f)`), and the `u_cameraFov` uniform. For a CUSTOM perspective camera (e.g. from intrinsics) `getFOV()` is derived from the projection matrix and `setFOV()` rescales the focal lengths. Convert from degrees only at user-facing boundaries such as text commands.
+
 Minimal app:
 
 ```cpp

@@ -720,7 +720,7 @@ void Scene::printCameras() {
         std::cout << "// " << it->first << ":" << std::endl; 
         std::cout << "//   position: " << toString( it->second->getPosition() ) << std::endl;
         std::cout << "//   target: " << toString( it->second->getTarget() ) << " distance: " << toString( it->second->getDistance() ) << std::endl;
-        std::cout << "//   fov: " << toString( it->second->getFOV() ) << " near: " << toString( it->second->getNearClip() ) << " far: " << toString( it->second->getFarClip() ) << std::endl;
+        std::cout << "//   fov: " << toString( it->second->getFOV() ) << " rad" << " near: " << toString( it->second->getNearClip() ) << " far: " << toString( it->second->getFarClip() ) << std::endl;
         std::cout << "// -------------------------------------------- " << std::endl; 
 
     }
