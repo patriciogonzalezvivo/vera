@@ -116,7 +116,8 @@ bool loadGlslFrom(const std::string& _path, std::string *_into, const StringList
 /// Resolve #include directives and record where each resulting line comes from
 /// @param _map Output, one entry per line of the returned source
 /// @param _srcName Name used for the lines that come from _src itself
-std::string resolveGlsl(const std::string& _src, const StringList& _include_folders, StringList *_dependencies, GlslSourceMap* _map, const std::string& _srcName = "");
+/// @param _pwd Folder relative #includes resolve from, as if _src was a file in it (e.g. the file it replaces)
+std::string resolveGlsl(const std::string& _src, const StringList& _include_folders, StringList *_dependencies, GlslSourceMap* _map, const std::string& _srcName = "", const std::string& _pwd = "");
 
 /// addLygiaNotice() that keeps a source map in sync
 void addLygiaNotice(std::string& _src, const StringList& _dependencies, GlslSourceMap* _map);

@@ -236,13 +236,13 @@ bool loadGlslFrom(const std::string& _path, std::string *_into, const StringList
     return rta;
 }
 
-std::string resolveGlsl(const std::string& _src, const StringList& _include_folders, StringList *_dependencies, GlslSourceMap* _map, const std::string& _srcName) {
+std::string resolveGlsl(const std::string& _src, const StringList& _include_folders, StringList *_dependencies, GlslSourceMap* _map, const std::string& _srcName, const std::string& _pwd) {
     GlslSourceMap* prev = tl_glslMap;
     if (_map) _map->clear();
     tl_glslMap = _map;
     std::string str = "";
     try {
-        resolveGlslNamed(_src, _srcName, "", &str, _include_folders, _dependencies);
+        resolveGlslNamed(_src, _srcName, _pwd, &str, _include_folders, _dependencies);
     } catch (const std::exception& e) {
         std::cerr << "Top-level resolveGlsl error: " << e.what() << std::endl;
     }
