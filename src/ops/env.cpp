@@ -381,7 +381,7 @@ void dynamicCubemap(std::function<void(Camera&, glm::vec4&, int&)> _renderFnc, g
 
     Camera  cubemapCam;
     cubemapCam.setPosition(_pos);
-    cubemapCam.setFOV(90.0);
+    cubemapCam.setFOV(glm::radians(90.0));
     cubemapCam.setViewport(_viewSize, _viewSize);
 
     // render views and copy each view to the quilt

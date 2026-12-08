@@ -40,6 +40,8 @@ public:
                             setProjection(glm::mat4(x1, y1, z1, w1, x2, y2, z2, w2, x3, y3, z3, w3, x4, y4, z4, w4));
                         }
 
+    /// Vertical field of view in radians. On a CUSTOM perspective projection it rescales the
+    /// focal lengths and keeps the principal point.
     virtual void        setFOV(double _fov);
     virtual void        setAspect(float _aspect) { m_aspect = _aspect; }
     virtual void        setViewport(int _width, int _height);
@@ -73,7 +75,8 @@ public:
     //Getting Functions
     virtual const ProjectionType&   getProjectionType() const { return m_projectionType;};
 
-    virtual const float         getFOV() const { return m_fov; }
+    /// Vertical field of view in radians (derived from the matrix for CUSTOM perspective projections).
+    virtual float               getFOV() const;
     virtual const float         getAspect() const { return m_aspect; }
     virtual const float         getFarClip() const { return m_farClip; }
     virtual const float         getNearClip() const { return m_nearClip; }

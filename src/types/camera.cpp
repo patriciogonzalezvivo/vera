@@ -24,13 +24,15 @@
 
 namespace vera {
 
+// m_fov is the vertical field of view in radians. 40 degrees is close to a natural 35mm lens and
+// to the median FOV MoGe/VGGT recover from photographs and paintings.
 Camera::Camera(): 
     m_viewMatrix(1.0f), m_inverseViewMatrix(1.0f),
     m_normalMatrix(1.0f), 
     m_projectionMatrix(1.0f), m_projectionViewMatrix(1.0f), m_inverseProjectionMatrix(1.0f),
     m_viewport(0), m_viewport_old(0),
     m_target(0.0), m_position_offset(0.0),
-    m_aspect(4.0f/3.0f), m_fov(45.), m_nearClip(0.01f), m_farClip(1000.0f), 
+    m_aspect(4.0f/3.0f), m_fov(glm::radians(40.0f)), m_nearClip(0.01f), m_farClip(1000.0f), 
     m_exposure(2.60417e-05), m_ev100(14.9658), m_aperture(16), m_shutterSpeed(1.0f/125.0f), m_sensitivity(100.0f), 
     m_projectionType(ProjectionType::PERSPECTIVE){
 
@@ -98,7 +100,23 @@ void Camera::setProjection(ProjectionType _type) {
 
 void Camera::setFOV(double _fov) {
     m_fov = _fov;
+
+    // A CUSTOM perspective (e.g. a pinhole camera from intrinsics) keeps its
+    // principal point and pixel aspect: only the focal lengths are rescaled.
+    if (m_projectionType == ProjectionType::CUSTOM && m_projectionMatrix[3][3] == 0.0f && m_projectionMatrix[1][1] != 0.0f) {
+        float k = (1.0f / std::tan(float(_fov) * 0.5f)) / std::fabs(m_projectionMatrix[1][1]);
+        m_projectionMatrix[0][0] *= k;
+        m_projectionMatrix[1][1] *= k;
+    }
+
     updateCameraSettings();
+}
+
+float Camera::getFOV() const {
+    // For a CUSTOM perspective the matrix is the source of truth (P[1][1] = 1/tan(fovy/2)).
+    if (m_projectionType == ProjectionType::CUSTOM && m_projectionMatrix[3][3] == 0.0f && m_projectionMatrix[1][1] != 0.0f)
+        return 2.0f * std::atan(1.0f / std::fabs(m_projectionMatrix[1][1]));
+    return m_fov;
 }
 
 void Camera::setClipping(double _near_clip_distance, double _far_clip_distance) {
