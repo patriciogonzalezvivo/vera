@@ -98,6 +98,32 @@ bool loadGlslFrom(const std::string& _filename, std::string *_into, const String
 /// @param _dependencies Dependencies collected while resolving _src
 void addLygiaNotice(std::string& _src, const StringList& _dependencies);
 
+/// Origin of a line of resolved GLSL code
+struct GlslSourceLine {
+    std::string file;   ///< file (or virtual LYGIA path) it comes from, empty if generated
+    int         line = 0;   ///< 1-based line on that file, 0 if generated
+};
+/// One entry per line of a resolved GLSL source
+typedef std::vector<GlslSourceLine> GlslSourceMap;
+
+/// Load GLSL shader source and record where each resulting line comes from
+/// @param _map Output, one entry per line of the returned source
+std::string loadGlslFrom(const std::string& _path, const StringList& _include_folders, StringList *_dependencies, GlslSourceMap* _map);
+
+/// Load GLSL shader source into _into (no LYGIA notice) recording where each line comes from
+bool loadGlslFrom(const std::string& _path, std::string *_into, const StringList& _include_folders, StringList *_dependencies, GlslSourceMap* _map);
+
+/// Resolve #include directives and record where each resulting line comes from
+/// @param _map Output, one entry per line of the returned source
+/// @param _srcName Name used for the lines that come from _src itself
+std::string resolveGlsl(const std::string& _src, const StringList& _include_folders, StringList *_dependencies, GlslSourceMap* _map, const std::string& _srcName = "");
+
+/// addLygiaNotice() that keeps a source map in sync
+void addLygiaNotice(std::string& _src, const StringList& _dependencies, GlslSourceMap* _map);
+
+/// Origin of a 1-based line of a resolved source (empty file if unknown)
+GlslSourceLine lookupGlslSourceMap(const GlslSourceMap& _map, int _line);
+
 /// Resolve #include directives in GLSL source
 /// @param _src GLSL source code
 /// @return Source with includes resolved

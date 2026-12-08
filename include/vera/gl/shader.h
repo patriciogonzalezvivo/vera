@@ -1,6 +1,8 @@
 #pragma once
 
 #include <string>
+#include <vector>
+#include <cstdint>
 
 #include "gl.h"
 #include "fbo.h"
@@ -31,6 +33,65 @@ enum ShaderErrorResolve {
     KEEP_BROKEN_SHADER,
 };
 
+enum ShaderStage {
+    SHADER_STAGE_VERTEX = 0,
+    SHADER_STAGE_FRAGMENT,
+    SHADER_STAGE_PROGRAM        // link errors
+};
+
+// State of the program after the last load()
+enum ShaderState {
+    SHADER_STATE_NOT_COMPILED = 0,
+    SHADER_STATE_OK,                // the requested sources compiled and linked
+    SHADER_STATE_ERROR_SCREEN,      // failed, the magenta error shader is in use
+    SHADER_STATE_REVERTED,          // failed, the previous good sources are in use
+    SHADER_STATE_BROKEN             // failed, no fallback (KEEP_BROKEN_SHADER)
+};
+
+struct ShaderDiagnostic {
+    ShaderStage stage   = SHADER_STAGE_FRAGMENT;
+    bool        error   = true;     // false for warnings
+    int         line    = -1;       // 1-based line on the source passed to load()/setSource(), -1 if unknown
+    int         column  = -1;
+    std::string message;
+    std::string sourceLine;         // content of that line, when known
+    std::string raw;                // original line of the driver log
+};
+
+struct ShaderReport {
+    uint64_t                        serial      = 0;    // global compile counter when it was produced
+    const void*                     shader      = nullptr;
+    std::string                     label;
+    ShaderState                     state       = SHADER_STATE_NOT_COMPILED;
+    std::vector<ShaderDiagnostic>   diagnostics;
+    size_t                          fragmentHash = 0;   // std::hash of the requested sources
+    size_t                          vertexHash   = 0;
+
+    bool    hasErrors() const;
+    bool    hasWarnings() const;
+};
+
+std::string toString(ShaderStage _stage);
+std::string toString(ShaderState _state);
+std::string toString(const ShaderDiagnostic& _diagnostic);
+
+// Parse the info log of a shader compiler/linker. Understands the formats used by
+// Apple/ANGLE/WebGL/AMD/Intel (ERROR: 0:41: msg), Mesa (0:41(2): error: msg) and
+// NVIDIA (0(41) : error C0000: msg).
+std::vector<ShaderDiagnostic> parseShaderLog(const std::string& _log, ShaderStage _stage, bool _failed = true);
+
+// GLOBAL SHADER LOG (thread safe)
+// Every top level Shader::load() publishes a report. Useful to inspect errors from
+// other threads (consoles, remote control, MCP, ...) since compilation happens lazily on the GL thread.
+uint64_t                    getShaderCompileCount();
+std::vector<ShaderReport>   getShaderReports(bool _onlyWithIssues = false);     // latest report of every live shader
+std::vector<ShaderReport>   getShaderReportHistory(uint64_t _afterSerial = 0);   // recent reports newer than _afterSerial
+// Blocks until a compilation newer than _afterSerial happens (or _timeoutMs). With _settleMs > 0 it
+// keeps waiting until no new compilation happens for _settleMs (passes/buffers compile in bursts).
+// Returns the latest serial (== _afterSerial on timeout)
+uint64_t                    waitForShaderCompile(uint64_t _afterSerial, int _timeoutMs, int _settleMs = 0);
+void                        clearShaderReportHistory();
+
 class Shader : public HaveDefines {
 public:
     Shader();
@@ -56,6 +117,15 @@ public:
     bool    inUse() const;
     bool    isDirty() const { return m_program == 0 || m_needsReloading || m_defineChange; }
     bool    isLoaded() const;
+
+    // Name used to identify this shader on diagnostics (ex: "main", "buffer 0", "model:cube")
+    void                setLabel(const std::string& _label) { m_label = _label; }
+    const std::string&  getLabel() const { return m_label; }
+
+    // Result of the last load()
+    ShaderState                             getState() const { return m_state; }
+    const std::vector<ShaderDiagnostic>&    getDiagnostics() const { return m_diagnostics; }
+    bool                                    hasErrors() const;
 
     void    setUniform(const std::string& _name, int _x);
     void    setUniform(const std::string& _name, int _x, int _y);
@@ -99,7 +169,8 @@ public:
     size_t  textureIndex;
 
 protected:
-    GLuint      compileShader(const std::string& _src, GLenum _type, bool _verbose);
+    GLuint      compileShader(const std::string& _src, GLenum _type, bool _verbose, int _lineOffset = 0);
+    bool        loadProgram(const std::string& _fragmentSrc, const std::string& _vertexSrc, ShaderErrorResolve _onError, bool _verbose);
     GLint       getUniformLocation(const std::string& _uniformName) const;
 
     UniformDataMap      m_uniforms;
@@ -119,6 +190,11 @@ protected:
     int                 m_version;
     ShaderErrorResolve  m_error_screen;
     bool                m_needsReloading;
+
+    std::string                     m_label;
+    std::vector<ShaderDiagnostic>   m_diagnostics;
+    ShaderState                     m_state;
+    int                             m_loadDepth;
 };
 
 typedef std::shared_ptr<Shader>           ShaderPtr;

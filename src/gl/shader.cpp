@@ -1,7 +1,13 @@
 #include <cstring>
+#include <cctype>
 #include <chrono>
 #include <algorithm>
 #include <iostream>
+#include <mutex>
+#include <deque>
+#include <map>
+#include <functional>
+#include <condition_variable>
 
 #include "vera/window.h"
 #include "vera/ops/string.h"
@@ -12,6 +18,284 @@
 #include "glm/gtc/type_ptr.hpp"
 
 namespace vera {
+
+// SHADER DIAGNOSTICS
+// ----------------------------------------------------------------------------
+
+namespace {
+
+struct ShaderLogState {
+    std::mutex                              mutex;
+    std::condition_variable                 cv;
+    uint64_t                                serial = 0;
+    std::map<const void*, ShaderReport>     latest;
+    std::deque<ShaderReport>                history;
+};
+
+ShaderLogState& shaderLog() {
+    static ShaderLogState* log = new ShaderLogState();
+    return *log;
+}
+
+const size_t SHADER_LOG_HISTORY = 256;
+
+void publishShaderReport(ShaderReport& _report) {
+    ShaderLogState& log = shaderLog();
+    {
+        std::lock_guard<std::mutex> lock(log.mutex);
+        _report.serial = ++log.serial;
+        log.latest[_report.shader] = _report;
+        log.history.push_back(_report);
+        while (log.history.size() > SHADER_LOG_HISTORY)
+            log.history.pop_front();
+    }
+    log.cv.notify_all();
+}
+
+void forgetShader(const void* _shader) {
+    ShaderLogState& log = shaderLog();
+    std::lock_guard<std::mutex> lock(log.mutex);
+    log.latest.erase(_shader);
+}
+
+std::string trim(const std::string& _str) {
+    size_t start = _str.find_first_not_of(" \t\r\n");
+    if (start == std::string::npos)
+        return "";
+    size_t end = _str.find_last_not_of(" \t\r\n");
+    return _str.substr(start, end - start + 1);
+}
+
+bool startsWithNoCase(const std::string& _str, const std::string& _prefix) {
+    if (_str.size() < _prefix.size())
+        return false;
+    for (size_t i = 0; i < _prefix.size(); i++)
+        if (std::tolower((unsigned char)_str[i]) != std::tolower((unsigned char)_prefix[i]))
+            return false;
+    return true;
+}
+
+// Read an unsigned integer at _pos, advancing it. Returns -1 if there is none
+int readInt(const std::string& _str, size_t& _pos) {
+    size_t start = _pos;
+    int value = 0;
+    while (_pos < _str.size() && std::isdigit((unsigned char)_str[_pos])) {
+        value = value * 10 + (_str[_pos] - '0');
+        _pos++;
+    }
+    return (_pos == start) ? -1 : value;
+}
+
+bool readChar(const std::string& _str, size_t& _pos, char _c) {
+    while (_pos < _str.size() && _str[_pos] == ' ')
+        _pos++;
+    if (_pos < _str.size() && _str[_pos] == _c) {
+        _pos++;
+        return true;
+    }
+    return false;
+}
+
+// Parse "error: msg" / "warning: msg" / "error C0000: msg", returns false if it's not a severity tag
+bool readSeverity(const std::string& _str, size_t& _pos, bool& _error, std::string& _message) {
+    std::string rest = trim(_str.substr(_pos));
+    if (startsWithNoCase(rest, "error"))
+        _error = true;
+    else if (startsWithNoCase(rest, "warning"))
+        _error = false;
+    else
+        return false;
+    size_t colon = rest.find(':');
+    if (colon == std::string::npos)
+        return false;
+    _message = trim(rest.substr(colon + 1));
+    return true;
+}
+
+bool parseShaderLogLine(const std::string& _line, ShaderDiagnostic& _diag) {
+    std::string line = trim(_line);
+    size_t pos = 0;
+
+    // Apple, ANGLE, WebGL, AMD, Intel (Windows)
+    //      ERROR: 0:41: 'color' : syntax error: syntax error
+    //      WARNING: 0:12: extension 'GL_OES_standard_derivatives' is not supported
+    if (startsWithNoCase(line, "ERROR:") || startsWithNoCase(line, "WARNING:")) {
+        _diag.error = startsWithNoCase(line, "ERROR:");
+        pos = line.find(':') + 1;
+        size_t save = pos;
+        while (pos < line.size() && line[pos] == ' ') pos++;
+        int file = readInt(line, pos);
+        if (file >= 0 && readChar(line, pos, ':')) {
+            int ln = readInt(line, pos);
+            if (ln >= 0 && readChar(line, pos, ':')) {
+                _diag.line = ln;
+                _diag.message = trim(line.substr(pos));
+                return true;
+            }
+        }
+        _diag.message = trim(line.substr(save));
+        return true;
+    }
+
+    int file = readInt(line, pos);
+    if (file < 0)
+        return false;
+
+    // Mesa
+    //      0:41(2): error: syntax error, unexpected IDENTIFIER, expecting ',' or ';'
+    if (readChar(line, pos, ':')) {
+        int ln = readInt(line, pos);
+        if (ln < 0)
+            return false;
+        int col = -1;
+        if (readChar(line, pos, '(')) {
+            col = readInt(line, pos);
+            readChar(line, pos, ')');
+        }
+        if (!readChar(line, pos, ':'))
+            return false;
+        if (!readSeverity(line, pos, _diag.error, _diag.message))
+            return false;
+        _diag.line = ln;
+        _diag.column = col;
+        return true;
+    }
+
+    // NVIDIA
+    //      0(41) : error C0000: syntax error, unexpected '.', expecting "::" at token "."
+    if (readChar(line, pos, '(')) {
+        int ln = readInt(line, pos);
+        if (ln < 0 || !readChar(line, pos, ')') || !readChar(line, pos, ':'))
+            return false;
+        if (!readSeverity(line, pos, _diag.error, _diag.message))
+            return false;
+        _diag.line = ln;
+        return true;
+    }
+
+    return false;
+}
+
+}
+
+bool ShaderReport::hasErrors() const {
+    for (size_t i = 0; i < diagnostics.size(); i++)
+        if (diagnostics[i].error)
+            return true;
+    return state != SHADER_STATE_OK && state != SHADER_STATE_NOT_COMPILED;
+}
+
+bool ShaderReport::hasWarnings() const {
+    for (size_t i = 0; i < diagnostics.size(); i++)
+        if (!diagnostics[i].error)
+            return true;
+    return false;
+}
+
+std::string toString(ShaderStage _stage) {
+    switch (_stage) {
+        case SHADER_STAGE_VERTEX:   return "vertex";
+        case SHADER_STAGE_FRAGMENT: return "fragment";
+        case SHADER_STAGE_PROGRAM:  return "link";
+    }
+    return "unknown";
+}
+
+std::string toString(ShaderState _state) {
+    switch (_state) {
+        case SHADER_STATE_NOT_COMPILED: return "not_compiled";
+        case SHADER_STATE_OK:           return "ok";
+        case SHADER_STATE_ERROR_SCREEN: return "error_screen";
+        case SHADER_STATE_REVERTED:     return "reverted";
+        case SHADER_STATE_BROKEN:       return "broken";
+    }
+    return "unknown";
+}
+
+std::string toString(const ShaderDiagnostic& _diag) {
+    std::string rta = toString(_diag.stage) + (_diag.error ? " error" : " warning");
+    if (_diag.line >= 0) {
+        rta += " at line " + std::to_string(_diag.line);
+        if (_diag.column >= 0)
+            rta += ":" + std::to_string(_diag.column);
+    }
+    rta += ": " + _diag.message;
+    if (!_diag.sourceLine.empty())
+        rta += "\n    " + trim(_diag.sourceLine);
+    return rta;
+}
+
+std::vector<ShaderDiagnostic> parseShaderLog(const std::string& _log, ShaderStage _stage, bool _failed) {
+    std::vector<ShaderDiagnostic> rta;
+    std::vector<std::string> lines = split(_log, '\n', true);
+    for (size_t i = 0; i < lines.size(); i++) {
+        std::string line = trim(lines[i]);
+        if (line.empty() || line[0] == '\0')
+            continue;
+
+        // Summary lines don't add information
+        if (line.find("compilation error") != std::string::npos ||
+            line.find("No code generated") != std::string::npos)
+            continue;
+
+        ShaderDiagnostic diag;
+        diag.stage = _stage;
+        diag.raw = line;
+        if (!parseShaderLogLine(line, diag)) {
+            diag.error = _failed;
+            diag.message = line;
+        }
+        rta.push_back(diag);
+    }
+    return rta;
+}
+
+uint64_t getShaderCompileCount() {
+    ShaderLogState& log = shaderLog();
+    std::lock_guard<std::mutex> lock(log.mutex);
+    return log.serial;
+}
+
+std::vector<ShaderReport> getShaderReports(bool _onlyWithIssues) {
+    ShaderLogState& log = shaderLog();
+    std::lock_guard<std::mutex> lock(log.mutex);
+    std::vector<ShaderReport> rta;
+    for (std::map<const void*, ShaderReport>::const_iterator it = log.latest.begin(); it != log.latest.end(); ++it)
+        if (!_onlyWithIssues || it->second.hasErrors() || it->second.hasWarnings())
+            rta.push_back(it->second);
+    std::sort(rta.begin(), rta.end(), [](const ShaderReport& a, const ShaderReport& b) { return a.serial < b.serial; });
+    return rta;
+}
+
+std::vector<ShaderReport> getShaderReportHistory(uint64_t _afterSerial) {
+    ShaderLogState& log = shaderLog();
+    std::lock_guard<std::mutex> lock(log.mutex);
+    std::vector<ShaderReport> rta;
+    for (size_t i = 0; i < log.history.size(); i++)
+        if (log.history[i].serial > _afterSerial)
+            rta.push_back(log.history[i]);
+    return rta;
+}
+
+uint64_t waitForShaderCompile(uint64_t _afterSerial, int _timeoutMs, int _settleMs) {
+    ShaderLogState& log = shaderLog();
+    std::unique_lock<std::mutex> lock(log.mutex);
+    log.cv.wait_for(lock, std::chrono::milliseconds(_timeoutMs), [&log, _afterSerial]{ return log.serial > _afterSerial; });
+    if (_settleMs > 0 && log.serial > _afterSerial) {
+        uint64_t last;
+        do {
+            last = log.serial;
+            log.cv.wait_for(lock, std::chrono::milliseconds(_settleMs), [&log, last]{ return log.serial > last; });
+        } while (log.serial > last);
+    }
+    return log.serial;
+}
+
+void clearShaderReportHistory() {
+    ShaderLogState& log = shaderLog();
+    std::lock_guard<std::mutex> lock(log.mutex);
+    log.history.clear();
+}
 
 // Shader: Manages an OpenGL program composed of a vertex and a fragment stage.
 // The object caches the last-compiled GLSL source and an ordered set of #defines
@@ -27,7 +311,9 @@ Shader::Shader():
     m_previousVertexSource(""),
     m_program(0), m_fragmentShader(0), m_vertexShader(0),
     m_error_screen(SHOW_MAGENTA_SHADER),
-    m_needsReloading(true) {
+    m_needsReloading(true),
+    m_state(SHADER_STATE_NOT_COMPILED),
+    m_loadDepth(0) {
 
     // Define PLATFORM
     #if defined(__APPLE__)
@@ -54,9 +340,20 @@ Shader::Shader():
 }
 
 Shader::~Shader() {
+    forgetShader(this);
+
     // Avoid crash when no command line arguments supplied
     if (isLoaded())
         glDeleteProgram(m_program);
+}
+
+bool Shader::hasErrors() const {
+    if (m_state != SHADER_STATE_OK && m_state != SHADER_STATE_NOT_COMPILED)
+        return true;
+    for (size_t i = 0; i < m_diagnostics.size(); i++)
+        if (m_diagnostics[i].error)
+            return true;
+    return false;
 }
 
 void Shader::operator = (const Shader &_parent ) {
@@ -87,8 +384,41 @@ void Shader::setSource(const std::string& _fragmentSrc, const std::string& _vert
     m_needsReloading = true;
 }
 
+// load — compile and link. Only the top level call records diagnostics and publishes
+// a report; the recursive loads used to fall back (magenta/previous shader) don't
+// overwrite the errors of the sources that were actually requested.
 bool Shader::load(const std::string& _fragmentSrc, const std::string& _vertexSrc, ShaderErrorResolve _onError, bool _verbose) {
-    // std::cout << "Reloading shader" << std::endl;
+    bool topLevel = (m_loadDepth == 0);
+    ShaderReport report;
+    if (topLevel) {
+        m_diagnostics.clear();
+        m_state = SHADER_STATE_OK;
+        std::hash<std::string> hasher;
+        report.fragmentHash = hasher(_fragmentSrc);
+        report.vertexHash = hasher(_vertexSrc);
+    }
+
+    m_loadDepth++;
+    bool ok = loadProgram(_fragmentSrc, _vertexSrc, _onError, _verbose);
+    m_loadDepth--;
+
+    if (topLevel) {
+        if (ok)
+            m_state = SHADER_STATE_OK;
+        else if (m_state == SHADER_STATE_OK)
+            m_state = SHADER_STATE_BROKEN;
+
+        report.shader = this;
+        report.label = m_label;
+        report.state = m_state;
+        report.diagnostics = m_diagnostics;
+        publishShaderReport(report);
+    }
+    return ok;
+}
+
+bool Shader::loadProgram(const std::string& _fragmentSrc, const std::string& _vertexSrc, ShaderErrorResolve _onError, bool _verbose) {
+    bool topLevel = (m_loadDepth == 1);
 
     // Attempt to 
     setVersionFromCode(_fragmentSrc);
@@ -99,21 +429,34 @@ bool Shader::load(const std::string& _fragmentSrc, const std::string& _vertexSrc
     }
     
     std::string vertexSrc = _vertexSrc;
+    int vertexOffset = 0;
     if (!haveVersion(vertexSrc)) {
         vertexSrc = getVersionLine() + "\n" + vertexSrc;
+        vertexOffset = 1;
     }
     else if (getVersionNumber(vertexSrc) != getVersionNumber()) {
         std::cout << "Shader version mismatch, using version " << getVersionNumber() << std::endl;
     }
 
     std::string fragmentSrc = _fragmentSrc;
+    int fragmentOffset = 0;
     if (!haveVersion(_fragmentSrc)) {
         fragmentSrc = getVersionLine() + "\n" + fragmentSrc;
+        fragmentOffset = 1;
     }
 
     // VERTEX
-    m_vertexShader = compileShader(vertexSrc, GL_VERTEX_SHADER, _verbose);
+    m_vertexShader = compileShader(vertexSrc, GL_VERTEX_SHADER, _verbose, vertexOffset);
     if (!m_vertexShader) {
+        if (topLevel && m_diagnostics.empty()) {
+            ShaderDiagnostic diag;
+            diag.stage = SHADER_STAGE_VERTEX;
+            diag.message = "compilation failed";
+            m_diagnostics.push_back(diag);
+        }
+        if (topLevel)
+            m_state = (_onError == SHOW_MAGENTA_SHADER) ? SHADER_STATE_ERROR_SCREEN : (_onError == REVERT_TO_PREVIOUS_SHADER) ? SHADER_STATE_REVERTED : SHADER_STATE_BROKEN;
+
         if (_onError == SHOW_MAGENTA_SHADER) {
             if (_verbose)
                 printf("Error compiling vertex shader, loading magenta shader\n");
@@ -129,8 +472,17 @@ bool Shader::load(const std::string& _fragmentSrc, const std::string& _vertexSrc
     }
 
     // FRAGMENT
-    m_fragmentShader = compileShader(fragmentSrc, GL_FRAGMENT_SHADER, _verbose);
+    m_fragmentShader = compileShader(fragmentSrc, GL_FRAGMENT_SHADER, _verbose, fragmentOffset);
     if (!m_fragmentShader) {
+        if (topLevel && m_diagnostics.empty()) {
+            ShaderDiagnostic diag;
+            diag.stage = SHADER_STAGE_FRAGMENT;
+            diag.message = "compilation failed";
+            m_diagnostics.push_back(diag);
+        }
+        if (topLevel)
+            m_state = (_onError == SHOW_MAGENTA_SHADER) ? SHADER_STATE_ERROR_SCREEN : (_onError == REVERT_TO_PREVIOUS_SHADER) ? SHADER_STATE_REVERTED : SHADER_STATE_BROKEN;
+
         if (_onError == SHOW_MAGENTA_SHADER) {
             if (_verbose)
                 printf("Error compiling fragment shader, loading magenta shader\n");
@@ -177,13 +529,22 @@ bool Shader::load(const std::string& _fragmentSrc, const std::string& _vertexSrc
             // printf("Error linking shader:\n%s\n", error);
             std::cerr << "Error linking shader: " << error << std::endl;
 
-            std::size_t start = error.find("line ")+5;
-            std::size_t end = error.find_last_of(")");
-            std::string lineNum = error.substr(start,end-start);
-            if (toInt(lineNum) > 0)
-                std::cerr << (unsigned)toInt(lineNum) << ": " << getLineNumber(_fragmentSrc,(unsigned)toInt(lineNum)) << std::endl;
+            if (topLevel) {
+                std::vector<ShaderDiagnostic> diags = parseShaderLog(std::string(error.c_str()), SHADER_STAGE_PROGRAM, true);
+                m_diagnostics.insert(m_diagnostics.end(), diags.begin(), diags.end());
+            }
         }
         #endif
+
+        if (topLevel) {
+            m_state = SHADER_STATE_ERROR_SCREEN;
+            if (m_diagnostics.empty()) {
+                ShaderDiagnostic diag;
+                diag.stage = SHADER_STAGE_PROGRAM;
+                diag.message = "linking failed";
+                m_diagnostics.push_back(diag);
+            }
+        }
 
         if (_verbose)
             printf("Linking fail, deleting program and loading error shader\n");
@@ -264,7 +625,7 @@ bool Shader::isLoaded() const {
     return m_program != 0;
 }
 
-GLuint Shader::compileShader(const std::string& _src, GLenum _type, bool _verbose) {
+GLuint Shader::compileShader(const std::string& _src, GLenum _type, bool _verbose, int _lineOffset) {
     std::string prolog = "";
 
     //
@@ -384,48 +745,34 @@ GLuint Shader::compileShader(const std::string& _src, GLenum _type, bool _verbos
         std::string error_msg = &infoLog[0];
         std::cerr << error_msg << std::endl;
 
-        std::vector<std::string> chuncks = vera::split(error_msg, ' ');
+        ShaderStage stage = (_type == GL_FRAGMENT_SHADER) ? SHADER_STAGE_FRAGMENT : SHADER_STAGE_VERTEX;
+        std::vector<ShaderDiagnostic> diags = parseShaderLog(error_msg, stage, isCompiled == GL_FALSE);
+        std::vector<std::string> lines = vera::split(_src, '\n', true);
+
+        // Print the first offending line (-/+ lines for context)
         size_t line_number = 0;
-
-#if defined(__APPLE__)
-    // Error Message on Apple M1
-        // ERROR: 0:41: 'color' : syntax error: syntax error
-
-        std::vector<std::string> error_loc = vera::split(chuncks[1], ':');
-        if (vera::isInt(error_loc[1]))
-            line_number = vera::toInt(error_loc[1]);
-
-#elif defined(_WIN32)
-
-#elif defined(__EMSCRIPTEN__)
-
-#else
-    // Linux ARM
-        // 0:41(2): error: syntax error, unexpected IDENTIFIER, expecting ',' or ';'
-
-    // Linux iX86
-        // Error Message on Mesa Intel(R) Iris(R) Plus Graohics (ICL GT2)
-        // 0:41(2): error: syntax error, unexpected IDENTIFIER, expecting ',' or ';'
-
-        // Error Message on NVdia GeForce GTX 1650
-        // 0(41) : error C0000: syntax error, unexpected '.', expecting "::" at token "."
-
-        std::string error_loc1 = vera::replaceAll(chuncks[0], "(", ":");
-        error_loc1 = vera::replaceAll(error_loc1, ")", ":");
-        std::vector<std::string> error_loc2 = vera::split(error_loc1, ':');
-        if (vera::isInt(error_loc2[1]))
-            line_number = vera::toInt(error_loc2[1]);
-
-#endif
-
-        // Print line (-/+ lines for context)
+        for (size_t i = 0; i < diags.size(); i++) {
+            if (diags[i].line > 0) {
+                line_number = diags[i].line;
+                break;
+            }
+        }
         if (line_number > 1) {
             line_number -= 2;
-            std::vector<std::string> lines = vera::split(_src, '\n', true);
             for (size_t i = line_number; i < lines.size() && i < line_number + 3; i++)
                 std::cerr << i + 1 << " " << lines[i] << std::endl;
         }
 
+        if (m_loadDepth == 1) {
+            for (size_t i = 0; i < diags.size(); i++) {
+                if (diags[i].line > 0) {
+                    if ((size_t)diags[i].line <= lines.size())
+                        diags[i].sourceLine = lines[diags[i].line - 1];
+                    diags[i].line -= _lineOffset;
+                }
+                m_diagnostics.push_back(diags[i]);
+            }
+        }
     }
 
     if (isCompiled == GL_FALSE) {

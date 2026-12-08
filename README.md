@@ -39,6 +39,15 @@ VERA brings support for more novel displays and surfaces such us:
 - [Looking Glass Holographic Displays](https://lookingglassfactory.com/)
 - [WebXR](https://www.w3.org/TR/webxr/)
 
+## Commands and AI agents (MCP)
+
+`vera/ui/` turns any VERA app into something AI agents can inspect and control. It provides:
+- a text command system (console, OSC, WASM);
+- a [Model Context Protocol](https://modelcontextprotocol.io) server that exposes those commands as tools;
+- a broker (`vera-mcp`) that discovers, launches and drives multiple app instances.
+
+See [AGENTS.md](AGENTS.md) and the skill in [.agents/skills/vera-commands-mcp](.agents/skills/vera-commands-mcp/SKILL.md).
+
 ## About VERA
 VERA is the merge between, [ADA](https://github.com/patriciogonzalezvivo/ada) (a minimal library to create OpenGL ES & WebGL apps) and [HILMA](https://github.com/patriciogonzalezvivo/hilma) (a 2D/3D geometry library). 
 

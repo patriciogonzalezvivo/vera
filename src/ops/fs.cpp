@@ -183,6 +183,74 @@ std::string simplifyPath(const std::string& _path) {
     return result;
 }
 
+// Origin of every line produced while resolving includes (only when a map is requested)
+static thread_local GlslSourceMap* tl_glslMap = nullptr;
+
+static void mapLine(const std::string& _file, int _line) {
+    if (tl_glslMap)
+        tl_glslMap->push_back({_file, _line});
+}
+
+static size_t mapMark() {
+    return tl_glslMap ? tl_glslMap->size() : 0;
+}
+
+// An include was spliced as '\n' + buffer + '\n'
+static void mapSplice(size_t _mark, const std::string& _file, int _line) {
+    if (!tl_glslMap)
+        return;
+    tl_glslMap->insert(tl_glslMap->begin() + _mark, {_file, _line});
+    tl_glslMap->push_back({_file, _line});
+}
+
+static void mapRollback(size_t _mark) {
+    if (tl_glslMap && tl_glslMap->size() > _mark)
+        tl_glslMap->resize(_mark);
+}
+
+static bool resolveGlslNamed(const std::string& _src, const std::string& _name, const std::string& _pwd, std::string *_into, const StringList& _include_folders, StringList *_dependencies);
+
+GlslSourceLine lookupGlslSourceMap(const GlslSourceMap& _map, int _line) {
+    if (_line >= 1 && (size_t)_line <= _map.size())
+        return _map[_line - 1];
+    return GlslSourceLine();
+}
+
+std::string loadGlslFrom(const std::string& _path, const StringList& _include_folders, StringList *_dependencies, GlslSourceMap* _map) {
+    GlslSourceMap* prev = tl_glslMap;
+    if (_map) _map->clear();
+    tl_glslMap = _map;
+    std::string str = "";
+    loadGlslFrom(_path, &str, _include_folders, _dependencies);
+    tl_glslMap = prev;
+    addLygiaNotice(str, *_dependencies, _map);
+    return str;
+}
+
+bool loadGlslFrom(const std::string& _path, std::string *_into, const StringList& _include_folders, StringList *_dependencies, GlslSourceMap* _map) {
+    GlslSourceMap* prev = tl_glslMap;
+    if (_map) _map->clear();
+    tl_glslMap = _map;
+    bool rta = loadGlslFrom(_path, _into, _include_folders, _dependencies);
+    tl_glslMap = prev;
+    return rta;
+}
+
+std::string resolveGlsl(const std::string& _src, const StringList& _include_folders, StringList *_dependencies, GlslSourceMap* _map, const std::string& _srcName) {
+    GlslSourceMap* prev = tl_glslMap;
+    if (_map) _map->clear();
+    tl_glslMap = _map;
+    std::string str = "";
+    try {
+        resolveGlslNamed(_src, _srcName, "", &str, _include_folders, _dependencies);
+    } catch (const std::exception& e) {
+        std::cerr << "Top-level resolveGlsl error: " << e.what() << std::endl;
+    }
+    tl_glslMap = prev;
+    addLygiaNotice(str, *_dependencies, _map);
+    return str;
+}
+
 std::string loadGlslFrom(const std::string& _path) {
     const std::vector<std::string> folders;
     StringList deps;
@@ -218,6 +286,7 @@ bool loadGlslFrom(const std::string &_path, std::string *_into, const std::vecto
     std::string line;
     std::string dependency;
     std::string newBuffer;
+    int lineNumber = 0;
     while (!file.eof()) {
         try {
         if (_into->size() > 1024 * 1024 * 2) { // 2MB Limit
@@ -227,6 +296,7 @@ bool loadGlslFrom(const std::string &_path, std::string *_into, const std::vecto
 
         dependency = "";
         getline(file, line);
+        lineNumber++;
 
         if (extractDependency(line, &dependency)) {
             dependency = urlResolve(dependency, original_path, _include_folders);
@@ -243,6 +313,7 @@ bool loadGlslFrom(const std::string &_path, std::string *_into, const std::vecto
             
             _dependencies->push_back(dependency);
 
+            size_t mark = mapMark();
             if (loadGlslFrom(dependency, &newBuffer, _include_folders, _dependencies)) {
                 // Check size
                 if (_into->size() + newBuffer.size() > 1024 * 1024 * 2) return false;
@@ -250,8 +321,11 @@ bool loadGlslFrom(const std::string &_path, std::string *_into, const std::vecto
                 (*_into) += '\n';
                 (*_into) += newBuffer;
                 (*_into) += '\n';
+                mapSplice(mark, _path, lineNumber);
             }
             else {
+                mapRollback(mark);
+
                 // Try to load from lygia
                 newBuffer = getLygiaFile(dependency);
                 
@@ -266,7 +340,7 @@ bool loadGlslFrom(const std::string &_path, std::string *_into, const std::vecto
                 // Get the folder of the dependency to be use as PWD for recursive calls
                 std::string depFolder = getBaseDir(dependency);
 
-                resolveGlsl(newBuffer, depFolder, &processedBuffer, _include_folders, _dependencies);
+                resolveGlslNamed(newBuffer, dependency, depFolder, &processedBuffer, _include_folders, _dependencies);
                 
                 // Check size
                 if (_into->size() + processedBuffer.size() > 1024 * 1024 * 2) return false;
@@ -275,10 +349,13 @@ bool loadGlslFrom(const std::string &_path, std::string *_into, const std::vecto
                 (*_into) += '\n';
                 (*_into) += processedBuffer;
                 (*_into) += '\n';
+                mapSplice(mark, _path, lineNumber);
             }
         }
-        else
+        else {
             (*_into) += line + "\n";
+            mapLine(_path, lineNumber);
+        }
         } catch (const std::exception& e) {
             std::cerr << "Resolution error (loadGlslFrom): " << e.what() << std::endl;
             return false;
@@ -303,6 +380,10 @@ static bool isLygiaDependency(const std::string& _dep) {
 }
 
 void addLygiaNotice(std::string& _src, const StringList& _dependencies) {
+    addLygiaNotice(_src, _dependencies, nullptr);
+}
+
+void addLygiaNotice(std::string& _src, const StringList& _dependencies, GlslSourceMap* _map) {
     bool usesLygia = false;
     for (const std::string& dep : _dependencies)
         if (isLygiaDependency(dep)) { usesLygia = true; break; }
@@ -317,6 +398,13 @@ void addLygiaNotice(std::string& _src, const StringList& _dependencies) {
         at = (at == std::string::npos) ? _src.size() : at + 1;
     }
     _src.insert(at, LYGIA_NOTICE);
+
+    if (_map) {
+        size_t row = (at == 0) ? 0 : 1;
+        if (row > _map->size()) row = _map->size();
+        size_t noticeLines = (size_t)std::count(LYGIA_NOTICE.begin(), LYGIA_NOTICE.end(), '\n');
+        _map->insert(_map->begin() + row, noticeLines, GlslSourceLine());
+    }
 }
 
 std::string resolveGlsl(const std::string& _src, const StringList& _include_folders, StringList *_dependencies) {
@@ -335,12 +423,27 @@ bool resolveGlsl(const std::string& _src, std::string *_into, const StringList& 
 }
 
 bool resolveGlsl(const std::string& _src, const std::string& _pwd, std::string *_into, const StringList& _include_folders, StringList *_dependencies) {
+    return resolveGlslNamed(_src, "", _pwd, _into, _include_folders, _dependencies);
+}
+
+static bool resolveGlslNamed(const std::string& _src, const std::string& _name, const std::string& _pwd, std::string *_into, const StringList& _include_folders, StringList *_dependencies) {
     if (_src.size() > 1024 * 1024 * 2) { // 2MB Limit
         std::cerr << "Error: Source string too large (resolveGlsl) " << _src.size() << std::endl;
         return false;
     }
     
-    std::vector<std::string> lines = split(_src, '\n');
+    // Empty lines are skipped, but their numbers are kept for the source map
+    std::vector<std::string> lines;
+    std::vector<int> lineNumbers;
+    {
+        std::vector<std::string> all = split(_src, '\n', true);
+        for (size_t i = 0; i < all.size(); i++) {
+            if (all[i].empty())
+                continue;
+            lines.push_back(all[i]);
+            lineNumbers.push_back((int)i + 1);
+        }
+    }
 
     std::string dependency = "";
     std::string newBuffer;
@@ -379,6 +482,7 @@ bool resolveGlsl(const std::string& _src, const std::string& _pwd, std::string *
             
             _dependencies->push_back(dependency);
 
+            size_t mark = mapMark();
             if (loadGlslFrom(dependency, &newBuffer, _include_folders, _dependencies)) {
                 // Check size
                 if (_into->size() + newBuffer.size() > 1024 * 1024 * 2) return false;
@@ -386,8 +490,11 @@ bool resolveGlsl(const std::string& _src, const std::string& _pwd, std::string *
                 (*_into) += '\n';
                 (*_into) += newBuffer;
                 (*_into) += '\n';
+                mapSplice(mark, _name, lineNumbers[i]);
             }
             else  {
+                mapRollback(mark);
+
                 // Try to load from lygia
                 newBuffer = getLygiaFile(dependency);
                 
@@ -402,7 +509,7 @@ bool resolveGlsl(const std::string& _src, const std::string& _pwd, std::string *
                 // Get the folder of the dependency to be use as PWD for recursive calls
                 std::string depFolder = getBaseDir(dependency);
 
-                resolveGlsl(newBuffer, depFolder, &processedBuffer, _include_folders, _dependencies);
+                resolveGlslNamed(newBuffer, dependency, depFolder, &processedBuffer, _include_folders, _dependencies);
 
                 // Check size
                 if (_into->size() + processedBuffer.size() > 1024 * 1024 * 2) return false;
@@ -411,10 +518,13 @@ bool resolveGlsl(const std::string& _src, const std::string& _pwd, std::string *
                 (*_into) += '\n';
                 (*_into) += processedBuffer;
                 (*_into) += '\n';
+                mapSplice(mark, _name, lineNumbers[i]);
             }
         }
-        else
+        else {
             (*_into) += lines[i] + "\n";
+            mapLine(_name, lineNumbers[i]);
+        }
         } catch (const std::exception& e) {
             std::cerr << "Resolution error: " << e.what() << std::endl;
             return false;

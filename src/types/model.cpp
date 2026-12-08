@@ -195,6 +195,7 @@ bool Model::setGeom(Gsplat* _gsplat) {
 #endif
 
 void Model::setShader(const std::string& _fragStr, const std::string& _vertStr) {
+    mainShader.setLabel("model:" + getName());
     mainShader.setSource(_fragStr, _vertStr);
 
     // if (m_model_gsplat) {
@@ -215,6 +216,7 @@ void Model::setBufferShader(const std::string _name, const std::string& _fragStr
             it->second = new Shader();
 
     it->second->mergeDefines(&mainShader);
+    it->second->setLabel("model:" + getName() + ":" + _name);
     it->second->setSource( _fragStr, _vertStr);
 }
 

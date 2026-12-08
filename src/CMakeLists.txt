@@ -23,6 +23,7 @@ set(INCLUDE_DEPS_FOLDERS
 
 # HEADERS files
 file(GLOB ROOT_HEADER "${INCLUDE_FOLDER}/vera/*.h")
+file(GLOB UI_HEADER "${INCLUDE_FOLDER}/vera/ui/*.h")
 file(GLOB GL_HEADER "${INCLUDE_FOLDER}/vera/gl/*.h")
 file(GLOB IO_HEADER "${INCLUDE_FOLDER}/vera/io/*.h")
 file(GLOB OPS_HEADER "${INCLUDE_FOLDER}/vera/ops/*.h")
@@ -50,6 +51,11 @@ set(VERA_SOURCES
     ${DEPS_FOLDER}/stb/stb_image.cpp
     ${SOURCE_FOLDER}/app.cpp
     ${SOURCE_FOLDER}/window.cpp
+    ${SOURCE_FOLDER}/ui/command.cpp
+    ${SOURCE_FOLDER}/ui/commandQueue.cpp
+    ${SOURCE_FOLDER}/ui/mcpServer.cpp
+    ${SOURCE_FOLDER}/ui/mcpRegistry.cpp
+    ${SOURCE_FOLDER}/ui/mcpBroker.cpp
     ${SOURCE_FOLDER}/gl/gl.cpp 
     ${SOURCE_FOLDER}/gl/fbo.cpp
     ${SOURCE_FOLDER}/gl/vbo.cpp
@@ -391,6 +397,22 @@ target_compile_definitions(vera PRIVATE VERA_VERSION_MAJOR=${VERSION_MAJOR})
 target_compile_definitions(vera PRIVATE VERA_VERSION_MINOR=${VERSION_MINOR})
 target_compile_definitions(vera PRIVATE VERA_VERSION_PATCH=${VERSION_PATCH})
 
+# vera-mcp: MCP broker to every VERA app listening on this machine (no graphics dependencies)
+if (NOT EMSCRIPTEN AND NOT WIN32)
+    add_executable(vera-mcp
+        ${SOURCE_FOLDER}/ui/vera-mcp.cpp
+        ${SOURCE_FOLDER}/ui/mcpBroker.cpp
+        ${SOURCE_FOLDER}/ui/mcpRegistry.cpp
+        ${SOURCE_FOLDER}/ui/mcpServer.cpp
+        ${SOURCE_FOLDER}/ui/command.cpp
+        ${SOURCE_FOLDER}/ops/string.cpp
+    )
+    target_include_directories(vera-mcp PRIVATE ${INCLUDE_FOLDER} "${PROJECT_SOURCE_DIR}/deps/tinygltf" "${PROJECT_SOURCE_DIR}/deps/glm")
+    find_package(Threads REQUIRED)
+    target_link_libraries(vera-mcp PRIVATE Threads::Threads)
+    set_target_properties(vera-mcp PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+endif()
+
 # IDEs should put the headers in a nice place
 # source_group(   TREE ${INCLUDE_FOLDER} 
 #                 PREFIX "Header Files" FILES ${ROOT_HEADER})
@@ -401,6 +423,7 @@ if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME)
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
     install(FILES ${ROOT_HEADER} DESTINATION include/vera)
+    install(FILES ${UI_HEADER} DESTINATION include/vera/ui)
     install(FILES ${GL_HEADER} DESTINATION include/vera/gl)
     install(FILES ${IO_HEADER} DESTINATION include/vera/io)
     install(FILES ${OPS_HEADER} DESTINATION include/vera/ops)
