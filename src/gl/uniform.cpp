@@ -2,6 +2,15 @@
 
 namespace vera {
 
+bool UniformData::sameValue(const UniformData& _other) const {
+    if (size != _other.size || bInt != _other.bInt || bTranspose != _other.bTranspose)
+        return false;
+    for (size_t i = 0; i < size && i < value.size(); i++)
+        if (value[i] != _other.value[i])
+            return false;
+    return true;
+}
+
 UniformData::UniformData() {
     size = 0;
     bInt = false;

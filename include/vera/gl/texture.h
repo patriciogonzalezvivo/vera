@@ -31,9 +31,14 @@ public:
     Texture(const Image* _img, TextureFilter _filter = LINEAR, TextureWrap _wrap = REPEAT);
     virtual ~Texture();
 
+    // A texture owns its GL object: it can be moved around through pointers, not copied
+    Texture(const Texture&) = delete;
+    Texture& operator=(const Texture&) = delete;
+
     virtual bool    load(const Image& _img, TextureFilter _filter = LINEAR, TextureWrap _wrap = REPEAT);
     virtual bool    load(const Image* _img, TextureFilter _filter = LINEAR, TextureWrap _wrap = REPEAT);
     virtual bool    load(const std::string& _filepath, bool _vFlip = false, TextureFilter _filter = LINEAR, TextureWrap _wrap = REPEAT);
+    // Wraps a texture made elsewhere: it is borrowed, never deleted by this object
     virtual bool    load(int _width, int _height, GLuint _id, TextureFilter _filter = LINEAR, TextureWrap _wrap = REPEAT );
     virtual bool    load(int _width, int _height, int _component, int _bits, const void* _data, TextureFilter _filter = LINEAR, TextureWrap _wrap = REPEAT);
 
@@ -63,6 +68,7 @@ protected:
     bool	        m_vFlip;
 
     GLuint          m_id;
+    bool            m_ownsId = true;    // false for ids given to load(width, height, id)
 };
 
 typedef std::shared_ptr<Texture>        TexturePtr;

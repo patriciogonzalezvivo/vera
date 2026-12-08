@@ -501,6 +501,7 @@ bool Shader::loadProgram(const std::string& _fragmentSrc, const std::string& _ve
     if (m_program != 0)
         glDeleteProgram(m_program);
     m_program = glCreateProgram();
+    resetProgramCache();
     glAttachShader(m_program, m_vertexShader);
     glAttachShader(m_program, m_fragmentShader);
     glLinkProgram(m_program);
@@ -800,52 +801,77 @@ void Shader::detach(GLenum _type) {
 #endif
 }
 
-// getUniformLocation — thin wrapper around glGetUniformLocation.
-// Returns -1 for uniforms that were optimised away by the driver (dead code).
-// Callers must skip GL upload when loc == -1 (updateUniforms does this).
-// Note: location is resolved live on every call. A future optimisation could
-// cache the location map after linking, but this is sufficient for the current
-// call patterns where uniform sets are infrequent relative to draw calls.
+// getUniformLocation — glGetUniformLocation cached per program (the cache is
+// cleared when the program is recreated). Returns -1 for uniforms that were
+// optimised away by the driver (dead code); glUniform* ignores location -1.
 GLint Shader::getUniformLocation(const std::string& _uniformName) const {
+    if (m_program == 0)
+        return -1;
+    std::map<std::string, GLint>::const_iterator it = m_uniformLocations.find(_uniformName);
+    if (it != m_uniformLocations.end())
+        return it->second;
     GLint loc = glGetUniformLocation(m_program, _uniformName.c_str());
-    if (loc == -1){
-        // std::cerr << "Uniform " << _uniformName << " not found" << std::endl;
-    }
+    m_uniformLocations[_uniformName] = loc;
     return loc;
 }
 
+// A new program has no uniform values yet and its own locations.
+void Shader::resetProgramCache() {
+    m_uniformLocations.clear();
+    for (UniformDataMap::iterator it = m_uniforms.begin(); it != m_uniforms.end(); ++it)
+        it->second.bDirty = true;
+}
+
+// storeUniform — remember a value for use(). Returns null when it equals the
+// value already uploaded to the program (nothing to do), otherwise the stored
+// entry, still dirty: the caller uploads it right away if the program is bound.
+UniformData* Shader::storeUniform(const std::string& _name, const UniformData& _data) {
+    UniformDataMap::iterator it = m_uniforms.find(_name);
+    if (it == m_uniforms.end())
+        return &(m_uniforms[_name] = _data);
+    if (!it->second.bDirty && it->second.sameValue(_data))
+        return nullptr;
+    it->second = _data;
+    return &it->second;
+}
+
 void Shader::setUniform(const std::string& _name, int _x) {
-    m_uniforms[_name] = UniformData(_x);
-    if (inUse()) {
+    UniformData* u = storeUniform(_name, UniformData(_x));
+    if (u && inUse()) {
         glUniform1i(getUniformLocation(_name), _x);
+        u->bDirty = false;
     }
 }
 
 void Shader::setUniform(const std::string& _name, int _x, int _y) {
-    m_uniforms[_name] = UniformData(_x, _y);
-    if (inUse()) {
+    UniformData* u = storeUniform(_name, UniformData(_x, _y));
+    if (u && inUse()) {
         glUniform2i(getUniformLocation(_name), _x, _y);
+        u->bDirty = false;
     }
 }
 
 void Shader::setUniform(const std::string& _name, int _x, int _y, int _z) {
-    m_uniforms[_name] = UniformData(_x, _y, _z);
-    if (inUse()) {
+    UniformData* u = storeUniform(_name, UniformData(_x, _y, _z));
+    if (u && inUse()) {
         glUniform3i(getUniformLocation(_name), _x, _y, _z);
+        u->bDirty = false;
     }
 }
 
 void Shader::setUniform(const std::string& _name, int _x, int _y, int _z, int _w) {
-    m_uniforms[_name] = UniformData(_x, _y, _z, _w);
-    if (inUse()) {
+    UniformData* u = storeUniform(_name, UniformData(_x, _y, _z, _w));
+    if (u && inUse()) {
         glUniform4i(getUniformLocation(_name), _x, _y, _z, _w);
+        u->bDirty = false;
     }
 }
 
 void Shader::setUniform(const std::string& _name, const int *_array, size_t _size) {
-    m_uniforms[_name] = UniformData(_array, _size);
-    GLint loc = getUniformLocation(_name);
-    if (inUse()) {
+    UniformData* u = storeUniform(_name, UniformData(_array, _size));
+    if (u && inUse()) {
+        GLint loc = getUniformLocation(_name);
+        u->bDirty = false;
         switch (_size) {
             case 1:
                 glUniform1i(loc, _array[0]);
@@ -861,42 +887,48 @@ void Shader::setUniform(const std::string& _name, const int *_array, size_t _siz
                 break;
             default:
                 std::cerr << "Passing matrix uniform as array, not supported yet" << std::endl;
+                u->bDirty = true;
         }
     }
 }
 
 void Shader::setUniform(const std::string& _name, float _x) {
-    m_uniforms[_name] = UniformData(_x);
-    if (inUse()) {
+    UniformData* u = storeUniform(_name, UniformData(_x));
+    if (u && inUse()) {
         glUniform1f(getUniformLocation(_name), _x);
+        u->bDirty = false;
     }
 }
 
 void Shader::setUniform(const std::string& _name, float _x, float _y) {
-    m_uniforms[_name] = UniformData(_x, _y);
-    if (inUse()) {
+    UniformData* u = storeUniform(_name, UniformData(_x, _y));
+    if (u && inUse()) {
         glUniform2f(getUniformLocation(_name), _x, _y);
+        u->bDirty = false;
     }
 }
 
 void Shader::setUniform(const std::string& _name, float _x, float _y, float _z) {
-    m_uniforms[_name] = UniformData(_x, _y, _z);
-    if (inUse()) {
+    UniformData* u = storeUniform(_name, UniformData(_x, _y, _z));
+    if (u && inUse()) {
         glUniform3f(getUniformLocation(_name), _x, _y, _z);
+        u->bDirty = false;
     }
 }
 
 void Shader::setUniform(const std::string& _name, float _x, float _y, float _z, float _w) {
-    m_uniforms[_name] = UniformData(_x, _y, _z, _w);
-    if (inUse()) {
+    UniformData* u = storeUniform(_name, UniformData(_x, _y, _z, _w));
+    if (u && inUse()) {
         glUniform4f(getUniformLocation(_name), _x, _y, _z, _w);
+        u->bDirty = false;
     }
 }
 
 void Shader::setUniform(const std::string& _name, const float *_array, size_t _size) {
-    m_uniforms[_name] = UniformData(_array, _size);
-    GLint loc = getUniformLocation(_name);
-    if (inUse()) {
+    UniformData* u = storeUniform(_name, UniformData(_array, _size));
+    if (u && inUse()) {
+        GLint loc = getUniformLocation(_name);
+        u->bDirty = false;
         switch (_size) {
             case 1:
                 glUniform1f(loc, _array[0]);
@@ -918,6 +950,7 @@ void Shader::setUniform(const std::string& _name, const float *_array, size_t _s
                 break;
             default:
                 std::cerr << "Not supported yet arrays of " << _size << std::endl;
+                u->bDirty = true;
         }
     }
 }
@@ -993,16 +1026,18 @@ void Shader::setUniform(const std::string& _name, const glm::mat2& _value, bool 
 }
 
 void Shader::setUniform(const std::string& _name, const glm::mat3& _value, bool _transpose) {
-    m_uniforms[_name] = UniformData(_value, _transpose);
-    if (inUse()) {
+    UniformData* u = storeUniform(_name, UniformData(_value, _transpose));
+    if (u && inUse()) {
         glUniformMatrix3fv(getUniformLocation(_name), 1, _transpose, &_value[0][0]);
+        u->bDirty = false;
     }
 }
 
 void Shader::setUniform(const std::string& _name, const glm::mat4& _value, bool _transpose) {
-    m_uniforms[_name] = UniformData(_value, _transpose);
-    if (inUse()) {
+    UniformData* u = storeUniform(_name, UniformData(_value, _transpose));
+    if (u && inUse()) {
         glUniformMatrix4fv(getUniformLocation(_name), 1, _transpose, &_value[0][0]);
+        u->bDirty = false;
     }
 }
 
@@ -1012,6 +1047,8 @@ void Shader::setUniform(const std::string& _name, const glm::mat4& _value, bool 
 // forwarded to the driver.
 void Shader::updateUniforms() {
     for (UniformDataMap::iterator it = m_uniforms.begin(); it != m_uniforms.end(); ++it) {
+        if (!it->second.bDirty) continue;
+        it->second.bDirty = false;
         GLint loc = getUniformLocation(it->first);
         if (loc == -1) continue;
 

@@ -25,6 +25,9 @@ public:
     // Never call it from the thread that calls process().
     bool            pushAndWait(const std::string& _line, CommandResult& _result, int _timeoutMs = 10000);
 
+    // Same as pushAndWait(), returning the result (an error result if the timeout expires)
+    CommandResult   run(const std::string& _line, int _timeoutMs = 10000);
+
     // Execute pending lines (up to _max, 0 = all). Output is captured into each result.
     size_t          process(CommandList& _commands, std::mutex* _mutex = nullptr, CommandFallback _fallback = nullptr, size_t _max = 0);
 

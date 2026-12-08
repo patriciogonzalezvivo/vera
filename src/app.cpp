@@ -1,4 +1,6 @@
 #include "vera/app.h"
+#include "vera/xr/xr.h"
+#include "vera/xr/holoPlay.h"
 
 #include "vera/ops/fs.h"
 #include "vera/ops/pixel.h"
@@ -36,6 +38,8 @@ void App::loop(double _time, App* _app) {
     _app->frameCount++;
 
     // Update
+    if (_app->autoProcessCommands)
+        _app->processCommands();
     _app->update();
     updateGL();
 
@@ -115,11 +119,8 @@ void App::loop(double _time, App* _app) {
                 int ew = _app->m_exportJob.exportWidth;
                 int eh = _app->m_exportJob.exportHeight;
                 uint8_t* pixels = (uint8_t*)malloc((size_t)ew * eh * 4);
-                if (pixels) {
-                    glBindFramebuffer(GL_FRAMEBUFFER, _app->m_framebuffer.getId());
-                    glReadPixels(0, 0, ew, eh, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-                    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-                }
+                if (pixels)
+                    vera::readPixels(_app->m_framebuffer.getId(), 0, 0, ew, eh, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
 
                 // Restore original display dimensions.
                 int ow = _app->m_exportJob.origWidth;
@@ -153,101 +154,10 @@ void App::loop(double _time, App* _app) {
 }
 
 void App::run(WindowProperties _properties) {
-    initGL(_properties);
-
-    width = getWindowWidth();
-    height = getWindowHeight();
-    deltaTime = getDelta();
-    time = getTime();
-    frameCount = 0;
-
-    mouseX = 0.0f;
-    mouseY = 0.0f;
-    movedX = 0.0f;
-    movedY = 0.0f;
-    pmouseX = 0.0f;
-    pmouseY = 0.0f;
-
-    setup();
-
-    bPostSetup = true;
-
-#ifdef EVENTS_AS_CALLBACKS
-    setWindowResizeCallback( [&](int _width, int _height) {
-        bShouldResize = true;
-    } );
-    
-    setKeyPressCallback( [&](int _key) { 
-        onKeyPress(_key); 
-        keyPressed();
-    } );
-
-    setMouseMoveCallback( [&](float _x, float _y) { 
-        mouseX = _x;
-        mouseY = _y;
-        
-        movedX = getMouseVelX();
-        movedY = getMouseVelY();
-
-        pmouseX = _x - movedX;
-        pmouseY = _y - movedY;
-
-        onMouseMove(_x, _y); 
-        mouseMoved();
-    } );
-    
-    auto lastClickTime = std::chrono::steady_clock::time_point{};
-    setMousePressCallback( [&, lastClickTime](float _x, float _y, int _button) mutable { 
-        mouseButton = _button;
-        mouseIsPressed = true;
-
-        onMousePress(_x, _y, _button); 
-        mousePressed();
-        mouseClicked();
-
-        auto now = std::chrono::steady_clock::now();
-        auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastClickTime).count();
-        if (elapsed < 300)
-            mouseDoubleClicked();
-        lastClickTime = now;
-    } );
-
-    setMouseDragCallback( [&](float _x, float _y, int _button) { 
-        mouseButton = _button;
-
-        mouseX = _x;
-        mouseY = _y;
-        
-        movedX = getMouseVelX();
-        movedY = getMouseVelY();
-
-        pmouseX = _x - movedX;
-        pmouseY = _y - movedY;
-
-        mouseDragged();
-        onMouseDrag(_x, _y, _button); 
-    } );
-
-    setMouseReleaseCallback( [&](float _x, float _y, int _button) { 
-        mouseButton = 0;
-        mouseIsPressed = false;
-
-        onMouseRelease(_x, _y, _button);
-        mouseReleased();
-    } );
-
-    setScrollCallback( [&](float _yoffset) { 
-        onScroll(_yoffset); 
-    } );
-
-    setDropCallback( [&](int _count, const char** _paths) {
-        onDrop(_count, _paths);
-    } );
-
-#endif
-
 #if defined(__EMSCRIPTEN__)
-    // // Run the loop 
+    initApp(_properties);
+
+    // Run the loop
     emscripten_request_animation_frame_loop(loop, (void*)this);
 
     webxr_init(
@@ -267,6 +177,8 @@ void App::run(WindowProperties _properties) {
             _app->frameCount++;
 
             // Update
+            if (_app->autoProcessCommands)
+                _app->processCommands();
             _app->update();
             updateGL();
 
@@ -344,22 +256,126 @@ void App::run(WindowProperties _properties) {
             } 
         });
 #else
-    
-    // Render Loop
-    while ( isGL() && !bShouldExit) {
-        if (bShouldResize) {
-            onWindowResize( getWindowWidth(), getWindowHeight() );
-            windowResized();
-            bShouldResize = false;
-        }
-        loop(getTime(), this);
-    }
-
-    closeGL();
-    close();
-
+    begin(_properties);
+    while (step()) {}
+    end();
 #endif
 }
+
+void App::initApp(WindowProperties _properties) {
+    initGL(_properties);
+
+    width = getWindowWidth();
+    height = getWindowHeight();
+    deltaTime = getDelta();
+    time = getTime();
+    frameCount = 0;
+
+    mouseX = 0.0f;
+    mouseY = 0.0f;
+    movedX = 0.0f;
+    movedY = 0.0f;
+    pmouseX = 0.0f;
+    pmouseY = 0.0f;
+
+    setup();
+
+    bPostSetup = true;
+
+    setWindowResizeCallback( [&](int _width, int _height) {
+        bShouldResize = true;
+    } );
+    
+    setKeyPressCallback( [&](int _key) { 
+        onKeyPress(_key); 
+        keyPressed();
+    } );
+
+    setMouseMoveCallback( [&](float _x, float _y) { 
+        mouseX = _x;
+        mouseY = _y;
+        
+        movedX = getMouseVelX();
+        movedY = getMouseVelY();
+
+        pmouseX = _x - movedX;
+        pmouseY = _y - movedY;
+
+        onMouseMove(_x, _y); 
+        mouseMoved();
+    } );
+    
+    auto lastClickTime = std::chrono::steady_clock::time_point{};
+    setMousePressCallback( [&, lastClickTime](float _x, float _y, int _button) mutable { 
+        mouseButton = _button;
+        mouseIsPressed = true;
+
+        onMousePress(_x, _y, _button); 
+        mousePressed();
+        mouseClicked();
+
+        auto now = std::chrono::steady_clock::now();
+        auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastClickTime).count();
+        if (elapsed < 300)
+            mouseDoubleClicked();
+        lastClickTime = now;
+    } );
+
+    setMouseDragCallback( [&](float _x, float _y, int _button) { 
+        mouseButton = _button;
+
+        mouseX = _x;
+        mouseY = _y;
+        
+        movedX = getMouseVelX();
+        movedY = getMouseVelY();
+
+        pmouseX = _x - movedX;
+        pmouseY = _y - movedY;
+
+        mouseDragged();
+        onMouseDrag(_x, _y, _button); 
+    } );
+
+    setMouseReleaseCallback( [&](float _x, float _y, int _button) { 
+        mouseButton = 0;
+        mouseIsPressed = false;
+
+        onMouseRelease(_x, _y, _button);
+        mouseReleased();
+    } );
+
+    setScrollCallback( [&](float _yoffset) { 
+        onScroll(_yoffset); 
+    } );
+
+    setDropCallback( [&](int _count, const char** _paths) {
+        onDrop(_count, _paths);
+    } );
+}
+
+#if !defined(__EMSCRIPTEN__)
+void App::begin(WindowProperties _properties) {
+    initApp(_properties);
+}
+
+bool App::step() {
+    if (!isGL() || bShouldExit)
+        return false;
+    if (bShouldResize) {
+        onWindowResize( getWindowWidth(), getWindowHeight() );
+        windowResized();
+        bShouldResize = false;
+    }
+    loop(getTime(), this);
+    return true;
+}
+
+void App::end() {
+    closeGL();
+    close();
+}
+#endif
 
 void App::save(const std::string& _path, bool _exitAfterSave) { 
     m_saveToPath = _path;
@@ -384,22 +400,7 @@ void App::beginExport(int _width, int _height, int _frames) {
 }
 
 void App::onSave() {
-
-    glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer.getId());
-
-    if (vera::getExt(m_saveToPath) == "hdr") {
-        float* pixels = new float[vera::getWindowWidth() * vera::getWindowHeight()*4];
-        glReadPixels(0, 0, vera::getWindowWidth(), vera::getWindowHeight(), GL_RGBA, GL_FLOAT, pixels);
-        vera::savePixelsFloat(m_saveToPath, pixels, vera::getWindowWidth(), vera::getWindowHeight());
-        delete[] pixels;
-    }
-    else {
-        int width = vera::getWindowWidth();
-        int height = vera::getWindowHeight();
-        auto pixels = std::unique_ptr<unsigned char[]>(new unsigned char [width * height * 4]);
-        glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.get());
-        vera::savePixels(m_saveToPath, pixels.get(), width, height);
-    }
+    vera::saveFramebuffer(m_saveToPath, m_framebuffer.getId(), vera::getWindowWidth(), vera::getWindowHeight());
 
     std::cout << "Saved to " << m_saveToPath << std::endl;
     m_saveToPath = "";

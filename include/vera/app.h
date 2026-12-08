@@ -1,13 +1,9 @@
 #pragma once
 
-#ifndef EVENTS_AS_CALLBACKS
-#define EVENTS_AS_CALLBACKS
-#endif
-
 #include "window.h"
 #include "ops/draw.h"
-#include "xr/xr.h"
-#include "xr/holoPlay.h"
+#include "ui/command.h"
+#include "ui/commandQueue.h"
 
 #include <math.h>
 
@@ -21,7 +17,16 @@ public:
 
     App() = default;
 
+    // run() = begin() + step() until the window closes or exit() + end(). On WASM run() hands the
+    // loop to the browser (requestAnimationFrame) and returns; begin/step/end are native only.
     void run(WindowProperties _properties = WindowProperties());
+
+    #if !defined(__EMSCRIPTEN__)
+    // Drive the loop yourself (ex: to interleave other work, or render a fixed number of frames)
+    void begin(WindowProperties _properties = WindowProperties());
+    bool step();    // one frame; false (and nothing done) once the window closed or exit() was called
+    void end();
+    #endif
 
     virtual void setup() {};
     virtual void update() {};
@@ -58,6 +63,15 @@ public:
     virtual void orbitControl();
 
     void    exit()  { bShouldExit = true; }
+    bool    shouldExit() const { return bShouldExit; }
+
+    // Console commands (see vera/ui/command.h). Any thread can push lines to commandQueue (ex: a console
+    // thread or an McpServer); they run on the main thread at the start of every frame, before update().
+    // Set autoProcessCommands to false to run them yourself with processCommands() (ex: under a lock).
+    CommandList     commands;
+    CommandQueue    commandQueue;
+    bool            autoProcessCommands = true;
+    size_t          processCommands(std::mutex* _mutex = nullptr) { return commandQueue.process(commands, _mutex); }
 
     int     year()  const { return getDate().x; }
     int     month() const { return getDate().y; }
@@ -85,6 +99,7 @@ public:
 
 protected:
 
+    void        initApp(WindowProperties _properties);
     void        onSave();
     Fbo         m_framebuffer;
     std::string m_saveToPath = "";

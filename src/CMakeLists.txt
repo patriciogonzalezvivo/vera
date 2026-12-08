@@ -21,15 +21,19 @@ set(INCLUDE_DEPS_FOLDERS
     "${PROJECT_SOURCE_DIR}/deps/earcut"
 )
 
-# HEADERS files
-file(GLOB ROOT_HEADER "${INCLUDE_FOLDER}/vera/*.h")
-file(GLOB UI_HEADER "${INCLUDE_FOLDER}/vera/ui/*.h")
-file(GLOB GL_HEADER "${INCLUDE_FOLDER}/vera/gl/*.h")
-file(GLOB IO_HEADER "${INCLUDE_FOLDER}/vera/io/*.h")
-file(GLOB OPS_HEADER "${INCLUDE_FOLDER}/vera/ops/*.h")
-file(GLOB SHADERS_HEADER "${INCLUDE_FOLDER}/vera/shaders/*.h")
-file(GLOB TYPES_HEADER "${INCLUDE_FOLDER}/vera/types/*.h")
-file(GLOB XR_HEADER "${INCLUDE_FOLDER}/vera/xr/*.h")
+# HEADERS files (re-globbed at build time so new headers show up without re-running cmake)
+set(VERA_GLOB_FLAGS "")
+if (NOT CMAKE_VERSION VERSION_LESS 3.12)
+    set(VERA_GLOB_FLAGS CONFIGURE_DEPENDS)
+endif()
+file(GLOB ${VERA_GLOB_FLAGS} ROOT_HEADER "${INCLUDE_FOLDER}/vera/*.h")
+file(GLOB ${VERA_GLOB_FLAGS} UI_HEADER "${INCLUDE_FOLDER}/vera/ui/*.h")
+file(GLOB ${VERA_GLOB_FLAGS} GL_HEADER "${INCLUDE_FOLDER}/vera/gl/*.h")
+file(GLOB ${VERA_GLOB_FLAGS} IO_HEADER "${INCLUDE_FOLDER}/vera/io/*.h")
+file(GLOB ${VERA_GLOB_FLAGS} OPS_HEADER "${INCLUDE_FOLDER}/vera/ops/*.h")
+file(GLOB ${VERA_GLOB_FLAGS} SHADERS_HEADER "${INCLUDE_FOLDER}/vera/shaders/*.h")
+file(GLOB ${VERA_GLOB_FLAGS} TYPES_HEADER "${INCLUDE_FOLDER}/vera/types/*.h")
+file(GLOB ${VERA_GLOB_FLAGS} XR_HEADER "${INCLUDE_FOLDER}/vera/xr/*.h")
 
 # Detect BROADCOM early to conditionally exclude incompatible sources
 set(IS_BROADCOM_GLES2 FALSE)
@@ -53,6 +57,7 @@ set(VERA_SOURCES
     ${SOURCE_FOLDER}/window.cpp
     ${SOURCE_FOLDER}/ui/command.cpp
     ${SOURCE_FOLDER}/ui/commandQueue.cpp
+    ${SOURCE_FOLDER}/ui/commandOption.cpp
     ${SOURCE_FOLDER}/gl/gl.cpp 
     ${SOURCE_FOLDER}/gl/fbo.cpp
     ${SOURCE_FOLDER}/gl/vbo.cpp
@@ -122,6 +127,7 @@ endif()
 if (NOT EMSCRIPTEN)
     list(APPEND VERA_SOURCES
         ${SOURCE_FOLDER}/ui/mcpServer.cpp
+        ${SOURCE_FOLDER}/ui/mcpTools.cpp
         ${SOURCE_FOLDER}/ui/mcpRegistry.cpp
         ${SOURCE_FOLDER}/ui/mcpBroker.cpp)
 endif()

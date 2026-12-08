@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <iterator>
 #include <regex>
+#include <cmath>
+#include <cstdlib>
+#include <cctype>
 
 // String utility functions — case conversion, type testing, parsing and
 // serialisation helpers used throughout the library.
@@ -59,16 +62,38 @@ bool haveWildcard(const std::string& _str) {
             (_str.find('?') != std::string::npos);
 }
 
+// [+-]digits
 bool isInt(const std::string& _string) {
-  return _string.find_first_not_of( "0123456789-" ) == std::string::npos;
+    size_t i = (!_string.empty() && (_string[0] == '-' || _string[0] == '+')) ? 1 : 0;
+    return i < _string.size() && _string.find_first_not_of("0123456789", i) == std::string::npos;
 }
 
 bool isDigit(const std::string& _string) {
   return _string.find_first_not_of( "0123456789" ) == std::string::npos;
 }
 
+// [+-](digits[.[digits]] | .digits)[(e|E)[+-]digits], ex: "3", "-0.5", ".5", "1.", "1e-3"
 bool isNumber(const std::string& _string) {
-  return _string.find_first_not_of( "-0123456789." ) == std::string::npos;
+    const size_t n = _string.size();
+    size_t i = 0;
+    if (i < n && (_string[i] == '-' || _string[i] == '+')) i++;
+    size_t digits = 0;
+    while (i < n && isdigit((unsigned char)_string[i])) { i++; digits++; }
+    if (i < n && _string[i] == '.') {
+        i++;
+        while (i < n && isdigit((unsigned char)_string[i])) { i++; digits++; }
+    }
+    if (digits == 0)
+        return false;
+    if (i < n && (_string[i] == 'e' || _string[i] == 'E')) {
+        i++;
+        if (i < n && (_string[i] == '-' || _string[i] == '+')) i++;
+        size_t expDigits = 0;
+        while (i < n && isdigit((unsigned char)_string[i])) { i++; expDigits++; }
+        if (expDigits == 0)
+            return false;
+    }
+    return i == n;
 }
 
 bool isFloat(const std::string& _string) {
@@ -193,6 +218,36 @@ std::istream& operator>>(std::istream& is, glm::vec3& vec) {
     is.ignore(2);
     is >> vec.z;
     return is;
+}
+
+bool parseBool(const std::string& _string, bool& _value) {
+    std::string v = toLower(_string);
+    if (v == "on" || v == "true" || v == "yes" || v == "1")     { _value = true; return true; }
+    if (v == "off" || v == "false" || v == "no" || v == "0")    { _value = false; return true; }
+    return false;
+}
+
+std::string formatBool(bool _value) { return _value ? "on" : "off"; }
+
+bool parseNumber(const std::string& _string, double& _value) {
+    if (!isNumber(_string))
+        return false;
+    double v = std::strtod(_string.c_str(), nullptr);
+    if (!std::isfinite(v))
+        return false;
+    _value = v;
+    return true;
+}
+
+bool parseLatLng(const std::string& _lat, const std::string& _lng, double& _latValue, double& _lngValue) {
+    double lat, lng;
+    if (!parseNumber(_lat, lat) || !parseNumber(_lng, lng))
+        return false;
+    if (lat < -90.0 || lat > 90.0 || lng < -180.0 || lng > 180.0)
+        return false;
+    _latValue = lat;
+    _lngValue = lng;
+    return true;
 }
 
 std::vector<std::string> split(const std::string& _string, char _sep, bool _tolerate_empty) {

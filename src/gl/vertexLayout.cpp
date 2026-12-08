@@ -79,6 +79,16 @@ void VertexLayout::unbind(const Shader* _program) {
     }    
 }
 
+void VertexLayout::disable(const Shader* _program) {
+    GLuint glProgram = _program->getProgram();
+    for (std::map<GLint, GLuint>::iterator it=s_enabledAttribs.begin(); it!=s_enabledAttribs.end(); ++it) {
+        if (it->second != 0 && (it->second == glProgram || glProgram == 0)) {
+            glDisableVertexAttribArray(it->first);
+            it->second = 0;
+        }
+    }
+}
+
 bool VertexLayout::haveAttrib(const std::string& _attribute) {
     for (size_t i = 0; i < m_attribs.size(); i++) {
         if (m_attribs[i].name == _attribute)

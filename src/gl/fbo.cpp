@@ -25,7 +25,7 @@ Fbo::Fbo():
     m_id(0), 
     m_fbo_id(0), m_old_fbo_id(0), 
     m_depth_id(0), m_depth_buffer(0),  
-    m_type(COLOR_TEXTURE), m_width(0), m_height(0), 
+    m_type(COLOR_TEXTURE), m_filter(LINEAR), m_wrap(REPEAT), m_width(0), m_height(0), 
     m_allocated(false), m_binded(false), m_depth(false) {
 }
 
@@ -33,6 +33,8 @@ Fbo::~Fbo() {
     unbind();
     if (m_allocated) {
         glDeleteTextures(1, &m_id);
+        if (m_depth_id != 0)
+            glDeleteTextures(1, &m_depth_id);
         glDeleteRenderbuffers(1, &m_depth_buffer);
         glDeleteFramebuffers(1, &m_fbo_id);
         m_allocated = false;
@@ -78,18 +80,20 @@ void Fbo::allocate(const uint32_t _width, const uint32_t _height, FboType _type,
         // Create a frame buffer
 
         glGenFramebuffers(1, &m_fbo_id);
-
-        // Create a texture to hold the depth buffer
-        if (m_depth) 
-            glGenRenderbuffers(1, &m_depth_buffer);
     }
     // If it's already declare skip
-    else if (m_width == _width && m_height == _height && m_type == _type)
+    else if (m_width == _width && m_height == _height && m_type == _type && m_filter == _filter && m_wrap == _wrap)
         return;
+
+    // Create a render buffer to hold the depth (also when a reallocation turns it on)
+    if (m_depth && m_depth_buffer == 0)
+        glGenRenderbuffers(1, &m_depth_buffer);
 
     m_type = _type;
     m_width = _width;
     m_height = _height;
+    m_filter = _filter;
+    m_wrap = _wrap;
 
     #if defined(__EMSCRIPTEN__)
     if ( getWebGLVersionNumber() == 1 ) {

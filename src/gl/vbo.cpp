@@ -364,6 +364,7 @@ void Vbo::render(Shader* _shader) {
     else if (m_nVertices > 0)
         glDrawArrays(m_drawMode, 0, m_nVertices);
 
+    m_vertexLayout->disable(_shader);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 

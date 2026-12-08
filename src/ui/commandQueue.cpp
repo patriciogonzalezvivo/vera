@@ -29,11 +29,17 @@ bool CommandQueue::pushAndWait(const std::string& _line, CommandResult& _result,
     if (!state->cv.wait_for(lock, std::chrono::milliseconds(_timeoutMs), [&state]{ return state->done; })) {
         _result.line = _line;
         _result.status = COMMAND_ERROR;
-        _result.error = "timeout waiting for the command to be executed";
+        _result.error = "timeout: '" + _line + "' wasn't executed (is the app's loop running? ex: a minimised window)";
         return false;
     }
     _result = state->result;
     return true;
+}
+
+CommandResult CommandQueue::run(const std::string& _line, int _timeoutMs) {
+    CommandResult result;
+    pushAndWait(_line, result, _timeoutMs);
+    return result;
 }
 
 size_t CommandQueue::process(CommandList& _commands, std::mutex* _mutex, CommandFallback _fallback, size_t _max) {

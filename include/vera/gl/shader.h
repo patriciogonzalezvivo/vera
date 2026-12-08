@@ -172,8 +172,11 @@ protected:
     GLuint      compileShader(const std::string& _src, GLenum _type, bool _verbose, int _lineOffset = 0);
     bool        loadProgram(const std::string& _fragmentSrc, const std::string& _vertexSrc, ShaderErrorResolve _onError, bool _verbose);
     GLint       getUniformLocation(const std::string& _uniformName) const;
+    UniformData* storeUniform(const std::string& _name, const UniformData& _data);
+    void        resetProgramCache();
 
     UniformDataMap      m_uniforms;
+    mutable std::map<std::string, GLint> m_uniformLocations;
     UniformTextureMap   m_textures;
 
     std::string         m_defineStack;

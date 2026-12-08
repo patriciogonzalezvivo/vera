@@ -14,6 +14,10 @@
 // UniformTextureMap entries pair a texture unit location (texLoc) with the
 // GL texture id so updateUniforms() can rebind textures after a program
 // switch without requiring the caller to repeat setUniformTexture().
+//
+// bDirty marks a value that has not been uploaded to the current program yet:
+// Shader skips setting a value equal to the uploaded one, and use() uploads
+// only the dirty ones (a relink marks them all dirty again).
 
 namespace vera {
 
@@ -37,10 +41,14 @@ struct UniformData {
     UniformData(const glm::mat3& _value, bool _transpose = false);
     UniformData(const glm::mat4& _value, bool _transpose = false);
 
+    /// Same type and same first `size` components
+    bool sameValue(const UniformData& _other) const;
+
     UniformValue                        value;
     size_t                              size;
     bool                                bInt    = false;
     bool                                bTranspose = false;
+    bool                                bDirty  = true;
 };
 
 typedef std::map<std::string, UniformData>  UniformDataMap;

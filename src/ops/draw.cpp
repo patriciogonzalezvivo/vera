@@ -379,6 +379,24 @@ void pointShape( PointShape _shape) { points_shape = _shape; }
 
 // POINTS
 //
+#if !defined(__EMSCRIPTEN__)
+// Immediate drawing from client memory: no buffer may be bound to GL_ARRAY_BUFFER (the pointer would be read
+// as an offset into it) and only a_position is enabled, for this draw only.
+template<typename V>
+static void drawClientArray(Shader* _program, GLenum _mode, const std::vector<V>& _positions, size_t _count) {
+    if (_positions.empty() || _count == 0)
+        return;
+    const GLint location = _program->getAttribLocation("a_position");
+    if (location == -1)
+        return;
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glEnableVertexAttribArray(location);
+    glVertexAttribPointer(location, V::length(), GL_FLOAT, GL_FALSE, 0, _positions.data());
+    glDrawArrays(_mode, 0, (GLsizei)_count);
+    glDisableVertexAttribArray(location);
+}
+#endif
+
 void points(const std::vector<glm::vec2>& _positions, Shader* _program) {
     if (_program == nullptr)
         _program = pointShader();
@@ -396,13 +414,7 @@ void points(const std::vector<glm::vec2>& _positions, Shader* _program) {
     glEnable(GL_VERTEX_PROGRAM_POINT_SIZE);
     #endif
 
-    const GLint location = _program->getAttribLocation("a_position");
-    if (location != -1) {
-        glEnableVertexAttribArray(location);
-        glVertexAttribPointer(location, 2, GL_FLOAT, false, 0,  &_positions[0].x);
-        glDrawArrays(GL_POINTS, 0, _positions.size());
-        glDisableVertexAttribArray(location);
-    }
+    drawClientArray(_program, GL_POINTS, _positions, _positions.size());
 #endif
 }
 
@@ -421,13 +433,7 @@ void points(const std::vector<glm::vec3>& _positions, Shader* _program) {
     glEnable(GL_POINT_SPRITE);
     glEnable(GL_VERTEX_PROGRAM_POINT_SIZE);
     #endif
-    const GLint location = _program->getAttribLocation("a_position");
-    if (location != -1) {
-        glEnableVertexAttribArray(location);
-        glVertexAttribPointer(location, 3, GL_FLOAT, false, 0,  &_positions[0].x);
-        glDrawArrays(GL_POINTS, 0, _positions.size());
-        glDisableVertexAttribArray(location);
-    }
+    drawClientArray(_program, GL_POINTS, _positions, _positions.size());
 #endif
 }
 
@@ -501,13 +507,7 @@ void line(const std::vector<glm::vec2>& _positions, Shader* _program) {
         vbo.render(_program);
     #else
         glLineWidth(stroke_weight);
-        const GLint location = _program->getAttribLocation("a_position");
-        if (location != -1) {
-            glEnableVertexAttribArray(location);
-            glVertexAttribPointer(location, 2, GL_FLOAT, false, 0,  _positions.data());
-            glDrawArrays(GL_LINE_STRIP, 0, _positions.size());
-            glDisableVertexAttribArray(location);
-        }
+        drawClientArray(_program, GL_LINE_STRIP, _positions, _positions.size());
     #endif
     }
     else {
@@ -547,13 +547,7 @@ void line(const std::vector<glm::vec3>& _positions, Shader* _program) {
         vbo.render(_program);
         #else
         glLineWidth(stroke_weight);
-        const GLint location = _program->getAttribLocation("a_position");
-        if (location != -1) {
-            glEnableVertexAttribArray(location);
-            glVertexAttribPointer(location, 3, GL_FLOAT, GL_FALSE, 0, (const void*)_positions.data());
-            glDrawArrays(GL_LINE_STRIP, 0, _positions.size());
-            glDisableVertexAttribArray(location);
-        }
+        drawClientArray(_program, GL_LINE_STRIP, _positions, _positions.size());
         #endif
     }
     else {
@@ -600,13 +594,7 @@ void lines(const std::vector<glm::vec2>& _positions, Shader* _program) {
         vbo.render(_program);
     #else
         glLineWidth(stroke_weight);
-        const GLint location = _program->getAttribLocation("a_position");
-        if (location != -1) {
-            glEnableVertexAttribArray(location);
-            glVertexAttribPointer(location, 2, GL_FLOAT, false, 0, _positions.data());
-            glDrawArrays(GL_LINES, 0, count);
-            glDisableVertexAttribArray(location);
-        }
+        drawClientArray(_program, GL_LINES, _positions, count);
     #endif
     } else {
         // Thick path: build one TRIANGLES mesh from all segments
@@ -737,13 +725,7 @@ void triangles(const std::vector<glm::vec2>& _positions, Shader* _program) {
     vbo.setDrawMode(TRIANGLES);
     vbo.render(_program);
 #else
-    const GLint location = _program->getAttribLocation("a_position");
-    if (location != -1) {
-        glEnableVertexAttribArray(location);
-        glVertexAttribPointer(location, 2, GL_FLOAT, false, 0,  &_positions[0].x);
-        glDrawArrays(GL_TRIANGLES, 0, _positions.size());
-        glDisableVertexAttribArray(location);
-    }
+    drawClientArray(_program, GL_TRIANGLES, _positions, _positions.size());
 #endif
 }
 
@@ -758,13 +740,7 @@ void triangles(const std::vector<glm::vec3>& _positions, Shader* _program) {
     vbo.setDrawMode(TRIANGLES);
     vbo.render(_program);
 #else
-    const GLint location = _program->getAttribLocation("a_position");
-    if (location != -1) {
-        glEnableVertexAttribArray(location);
-        glVertexAttribPointer(location, 3, GL_FLOAT, false, 0,  &_positions[0].x);
-        glDrawArrays(GL_TRIANGLES, 0, _positions.size());
-        glDisableVertexAttribArray(location);
-    }
+    drawClientArray(_program, GL_TRIANGLES, _positions, _positions.size());
 #endif
 }
 

@@ -107,6 +107,16 @@ public:
     // can't corrupt the protocol stream.
     bool    startStdio();
 
+    // Start the stdio server (_onStdioClose runs when the client disconnects, ex: to quit the app) and/or
+    // the broker socket. Failures are reported on stderr; returns false if any of them failed.
+    bool    start(bool _stdio, bool _listen, std::function<void()> _onStdioClose = nullptr);
+
+    // Add a "capture_frame" tool that returns the next frame as a PNG image. _screenshot asks the app to
+    // save its next frame to a .png path (ex: running a "screenshot,<path>" command) and returns an error
+    // result if it can't; the tool waits until the file is complete. Without a "path" argument the image
+    // goes to a temporary file ($TMPDIR/<name>-<instance>-<n>.png) that is removed afterwards.
+    void    addCaptureFrameTool(std::function<CommandResult(const std::string& _path)> _screenshot, int _defaultTimeoutMs = 10000);
+
     // Listen on a private Unix socket and advertise this instance in the registry folder
     // (see mcpRegistry.h), so a broker registered once in the agent harness (vera-mcp or
     // `app --mcp-broker`) can find and drive any running instance. Each connection is an

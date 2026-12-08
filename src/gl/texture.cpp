@@ -27,12 +27,12 @@ namespace vera {
 Texture::Texture() : m_path(""), m_width(0), m_height(0), m_id(0), m_vFlip(false), m_format(0), m_type(0), m_filter(LINEAR), m_wrap(REPEAT) {
 }
 
-Texture::Texture(const Image& _img, TextureFilter _filter, TextureWrap _wrap) : m_path(""), m_width(0), m_height(0), m_id(0), m_vFlip(false) {
-    load(_img);
+Texture::Texture(const Image& _img, TextureFilter _filter, TextureWrap _wrap) : Texture() {
+    load(_img, _filter, _wrap);
 }
 
-Texture::Texture(const Image* _img, TextureFilter _filter, TextureWrap _wrap) : m_path(""), m_width(0), m_height(0), m_id(0), m_vFlip(false) {
-    load(_img);
+Texture::Texture(const Image* _img, TextureFilter _filter, TextureWrap _wrap) : Texture() {
+    load(_img, _filter, _wrap);
 }
 
 Texture::~Texture() {
@@ -40,9 +40,10 @@ Texture::~Texture() {
 }
 
 void Texture::clear() {
-    if (m_id != 0)
+    if (m_id != 0 && m_ownsId)
         glDeleteTextures(1, &m_id);
     m_id = 0;
+    m_ownsId = true;
 }
 
 bool Texture::load(const std::string& _path, bool _vFlip, TextureFilter _filter, TextureWrap _wrap) {
@@ -112,9 +113,12 @@ bool Texture::load(const Image* _img, TextureFilter _filter, TextureWrap _wrap) 
 }
 
 bool Texture::load(int _width, int _height, GLuint _id, TextureFilter _filter, TextureWrap _wrap) {
+    if (_id != m_id)
+        clear();
     m_width     = _width;
     m_height    = _height;
-    m_id        = _id; 
+    m_id        = _id;
+    m_ownsId    = false;
 
     m_filter    = _filter;
     m_wrap      = _wrap;
@@ -149,6 +153,12 @@ bool Texture::load(int _width, int _height, int _channels, int _bits, const void
         // else
             // internalFormat = GL_RGBA16;
         #endif
+    }
+
+    // never write pixels into a borrowed texture: make one of our own
+    if (!m_ownsId) {
+        clear();
+        m_width = m_height = 0;
     }
 
     if (_width  == m_width  && _height  == m_height &&

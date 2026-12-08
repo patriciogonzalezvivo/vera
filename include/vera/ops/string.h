@@ -84,7 +84,7 @@ bool beginsWith(const std::string& _stringA, const std::string& _stringB);
 // TYPE CHECKING
 // =============================================================================
 
-/// Check if string represents an integer
+/// Check if string represents an integer: [+-]digits
 /// @param _string String to check
 /// @return True if string is a valid integer
 bool isInt(const std::string& _string);
@@ -94,14 +94,12 @@ bool isInt(const std::string& _string);
 /// @return True if all characters are 0-9
 bool isDigit(const std::string& _string);
 
-/// Check if string represents any numeric value
+/// Check if string represents any decimal number: [+-](digits[.[digits]] | .digits)[e[+-]digits]
+/// (ex: "3", "-0.5", ".5", "1e-3"; not "", "-", "1.2.3", "0x1F", "inf" or "nan")
 /// @param _string String to check
 /// @return True if string is a valid number (int or float)
 bool isNumber(const std::string& _string);
 
-/// Check if string represents a floating-point number
-/// @param _string String to check
-/// @return True if string is a valid float
 /// Check if string represents a floating-point number
 /// @param _string String to check
 /// @return True if string is a valid float
@@ -135,6 +133,25 @@ float toFloat(const std::string& _string);
 /// @param _string String to convert
 /// @return Double value or 0.0 if conversion fails
 double toDouble(const std::string& _string);
+
+// =============================================================================
+// STRICT PARSING (return false, leaving the output untouched, on invalid text)
+// =============================================================================
+
+/// Parse a boolean: on/off, true/false, yes/no, 1/0 (case insensitive)
+/// @return False if the string is none of them
+bool parseBool(const std::string& _string, bool& _value);
+
+/// Format a boolean as "on" or "off" (the inverse of parseBool)
+std::string formatBool(bool _value);
+
+/// Parse a whole string as a finite number, as accepted by isNumber() (ex: "-3", "0.5", "1e-3")
+/// @return False if isNumber() rejects it or it overflows
+bool parseNumber(const std::string& _string, double& _value);
+
+/// Parse latitude and longitude in degrees (north and east positive)
+/// @return False if they are not numbers or are out of -90..90 / -180..180
+bool parseLatLng(const std::string& _lat, const std::string& _lng, double& _latValue, double& _lngValue);
 
 /// Convert boolean to string
 /// @param _bool Boolean value

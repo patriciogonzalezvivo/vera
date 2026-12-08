@@ -61,6 +61,8 @@ protected:
     GLuint      m_depth_buffer;
 
     FboType     m_type;
+    TextureFilter m_filter;
+    TextureWrap m_wrap;
 
     int         m_width;
     int         m_height;

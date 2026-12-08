@@ -813,4 +813,21 @@ void McpServer::stopListening() {
 #endif
 }
 
+bool McpServer::start(bool _stdio, bool _listen, std::function<void()> _onStdioClose) {
+    bool ok = true;
+    if (_stdio) {
+        if (_onStdioClose)
+            setOnClose(_onStdioClose);
+        if (!startStdio()) {
+            std::cerr << "// MCP: couldn't start the stdio server" << std::endl;
+            ok = false;
+        }
+    }
+    if (_listen && !startListening()) {
+        std::cerr << "// MCP: couldn't listen for brokers" << std::endl;
+        ok = false;
+    }
+    return ok;
+}
+
 }

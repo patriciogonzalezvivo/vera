@@ -34,17 +34,17 @@ Build options:
 
 | Module | Header(s) | What's there |
 |---|---|---|
-| App | `app.h` | `vera::App`: subclass it and override `setup/update/draw/close`, input callbacks (`onKeyPress`, `onMouseDrag`, `onScroll`, `onDrop`, …), `run(WindowProperties)`. Also `orbitControl()`, `save()`, `beginExport()`, `exit()`, and date/time helpers. It exposes `width`, `height`, `mouseX`, … like P5/Processing. |
+| App | `app.h` | `vera::App`: subclass it and override `setup/update/draw/close`, input callbacks (`onKeyPress`, `onMouseDrag`, `onScroll`, `onDrop`, …), `run(WindowProperties)`, or drive the loop yourself (native only) with `begin()`, `while (step()) {}`, `end()`. It owns a `commands` list and a `commandQueue` that is drained on the main thread before every `update()` (set `autoProcessCommands = false` and call `processCommands(&mutex)` yourself to choose where and under which lock). Also `orbitControl()`, `save()`, `beginExport()`, `exit()`, and date/time helpers. It exposes `width`, `height`, `mouseX`, … like P5/Processing. |
 | Window / GL context | `window.h` | `initGL/updateGL/renderGL/closeGL`. `WindowProperties` covers style: `REGULAR`, `HEADLESS`, `FULLSCREEN`, `ALLWAYS_ON_TOP`, `LENTICULAR`, … plus `msaa` and GL version. Window size/title/vsync/fullscreen, time (`getTime`, `getDelta`, `getFps`), mouse/keyboard state, extension queries, and event callback setters. |
 | Drawing | `ops/draw.h` | Immediate-mode, P5js-like API: `background`, `fill/stroke/noFill/noStroke`, `strokeWeight`, `push/pop`, `translate/rotate/scale`, 2D primitives (`rect`, `circle`, `line`, `triangle`, `quad`, `arc`, …) and 3D primitives (`box`, `sphere`, `plane`, `model`). Also images, text and fonts (`text`, `textSize`, `loadFont`), labels, shaders (`loadShader`, `createShader`, `shader`, `resetShader`), cameras (`createCamera`, `setCamera`, `perspective`, `ortho`), lights, and `scene`. |
 | Shaders | `gl/shader.h` | `vera::Shader`: `load(frag, vert, onError)`, `use`, `setUniform*`, defines (via `HaveDefines`), and hot reload. **Diagnostics:** `getState()`, `getDiagnostics()`, the global `getShaderReports()`, `getShaderCompileCount()` and `waitForShaderCompile()`, and `parseShaderLog()`. See [Shader diagnostics](#shader-diagnostics). |
-| GL resources | `gl/*.h` | `Texture`, `TextureCube`, `TextureBump`, `TextureStream*` (video/AV/audio/sequence/MMAL/OMX), `Fbo`, `PingPong`, `Pyramid` (poisson fill), `Flood` (jump flood / SDF), `Vbo`, `VertexLayout`, uniform helpers, `#define` management (`HaveDefines`), and blend/culling modes (`gl.h`). |
+| GL resources | `gl/*.h` | `Texture`, `TextureCube`, `TextureBump`, `TextureStream*` (video/AV/audio/sequence/MMAL/OMX), `Fbo`, `PingPong`, `Pyramid` (poisson fill), `Flood` (jump flood / SDF), `Vbo`, `VertexLayout`, uniform helpers, `#define` management (`HaveDefines`), and blend/culling modes (`gl.h`). Read-back: `readPixels(fbo, x, y, w, h, format, type, ptr)` restores the FBO binding and pack alignment; `saveFramebuffer(file, fbo, w, h)` writes PNG/JPG/… or float `.hdr` (`gl/textureProps.h`). |
 | Scene graph | `types/*.h` | `Node` (transform), `Camera` (projection, orbit, exposure), `Light` (point/directional/spot, shadow maps), `Model` (`Vbo` + `Shader` + `Material`), `Mesh` (CPU geometry), `Material` (PBR), `Scene` (registry of models, textures, cubemaps, lights, cameras, fonts, streams, and sky/sun), `Gsplat` (gaussian splats), `Font`, `Label`, `Image`, and geometry (`BoundingBox`, `BVH`, `Polyline`, `Triangle`, `Line`, `Plane`, `Ray`, `Shape`). |
 | Geometry ops | `ops/geom.h`, `ops/meshes.h`, `ops/intersection.h` | Transforms, area, bounding box, simplify; mesh generators (`boxMesh`, `sphereMesh`, `icosphereMesh`, `planeMesh`, `gridMesh`, `floorMesh`, `cylinderMesh`, `coneMesh`, `toTerrain`, …); ray/plane/triangle intersections. |
 | Image ops | `ops/image.h`, `ops/pixel.h` | Image processing: levels, gamma, SDF, normal and height maps, channel split/merge, sprites. Pixel IO: `loadPixels*` and `savePixels*` (8/16-bit and float, base64), sRGB↔linear. |
 | Environment | `ops/env.h` | Cubemaps from equirectangular images or crosses, procedural sky, dynamic cubemaps. |
 | Math | `ops/math.h` | `random*`, `noise*`, `lerp`, `remap`, `saturate`, … (on top of GLM). |
-| Strings / files | `ops/string.h`, `ops/fs.h`, `ops/time.h` | `split`, `toFloat/toInt/toString`, … File helpers: `getExt`, `glob`, `urlExists`, base64. GLSL `#include` resolution: `resolveGlsl`, `loadGlslFrom`, and `GlslSourceMap` for mapping compiled lines back to files. |
+| Strings / files | `ops/string.h`, `ops/fs.h`, `ops/time.h` | `split`, `toFloat/toInt/toString`, … Strict argument parsers for commands: `parseBool` (on/off, true/false, yes/no, 1/0), `parseNumber` (whole string must be a finite number, see `isNumber`), `parseLatLng`, and `parseDateTime` (`YYYY-MM-DD,HH:MM[:SS][,local\|utc]` or ISO 8601) into a `DateTime`. File helpers: `getExt`, `glob`, `urlExists`, base64. GLSL `#include` resolution: `resolveGlsl`, `loadGlslFrom`, and `GlslSourceMap` for mapping compiled lines back to files. |
 | Model IO | `io/obj.h`, `io/ply.h`, `io/stl.h`, `io/gltf.h` | Load meshes/scenes into a `Scene` or `Mesh`. |
 | XR | `xr/xr.h`, `xr/holoPlay.h` | WebXR, and Looking Glass quilts / lenticular rendering. |
 | Built-in shaders | `shaders/*.h` | Default/error/scene/billboard/FXAA/plot/gsplat shader sources. |
@@ -79,8 +79,9 @@ The idea is that **every app capability is a text command**. The same `CommandLi
 | `Command`, `CommandList` | `ui/command.h` | `Command(trigger, exec, formula, description, mutex = true, flags)`. Each `exec(line)` returns `true` when it handles the line. Flags: `COMMAND_READ_ONLY`, `COMMAND_WRITES_FILES`, `COMMAND_BLOCKING`, `COMMAND_EXIT`. |
 | Dispatch | `ui/command.h` | `runCommand(list, line, mutex, fallback)` dispatches without capturing output. `executeCommand(...)` does the same but **captures** what the command prints to `std::cout`/`std::cerr` into a `CommandResult {status, output, error, handledBy}`. Also `findCommand`, `suggestCommands`, `commandsHelp`, and `addHelpCommand`. |
 | Output router | `ui/command.h` | Call `installCommandOutputRouter()` once at startup (again if ncurses swaps `rdbuf`). Capture is per thread, so other threads' prints aren't mixed in. |
-| Thread hop | `ui/commandQueue.h` | Use `CommandQueue` when commands must run on the GL/main thread. Other threads call `push(line, cb)` or `pushAndWait(line, result, timeoutMs)`, and the main thread calls `process(commands)` once per frame. **Never `pushAndWait` from the thread that calls `process`.** |
-| MCP server | `ui/mcpServer.h` | `McpServer(name, version)`: JSON-RPC 2.0 MCP with tools and resources. `addCommandTools(list, executor)` exposes `run_command`, `list_commands` and `help` for free. Add custom tools with `addTool` and resources with `addResource`. Transports: `startStdio()` (one session on stdin/stdout) and `startListening()` (a Unix socket for brokers). |
+| Options | `ui/commandOption.h` | `CommandOption::boolean/enumeration/number(name, …, get, set)` describes a setting; `addOptionCommands(commands, options, "options")` adds one getter/setter command per option plus an `options` listing. `parseOptionValue`/`formatOptionValue` convert text ↔ value. |
+| Thread hop | `ui/commandQueue.h` | Use `CommandQueue` when commands must run on the GL/main thread. Other threads call `push(line, cb)`, `pushAndWait(line, result, timeoutMs)` or `run(line, timeoutMs)` (returns the `CommandResult`, with a clear error on timeout), and the main thread calls `process(commands)` once per frame. `vera::App` already owns one (`commandQueue`) and drains it for you. **Never `pushAndWait` from the thread that calls `process`.** |
+| MCP server | `ui/mcpServer.h` | `McpServer(name, version)`: JSON-RPC 2.0 MCP with tools and resources. `addCommandTools(list, executor)` exposes `run_command`, `list_commands` and `help` for free. Add custom tools with `addTool` and resources with `addResource`. Transports: `startStdio()` (one session on stdin/stdout) and `startListening()` (a Unix socket for brokers), or both at once with `start(stdio, listen, onStdioClose)`. `addCaptureFrameTool(screenshotFn)` adds a standard `capture_frame` tool (PNG image, optional `path`, `timeout_ms`). |
 | Registry | `ui/mcpRegistry.h` | Listening instances advertise themselves in `$VERA_MCP_DIR` or `~/.vera/mcp`: `<id>.sock`, `<id>.json`, and `apps/<app>.json` (exe + cwd, so the app can be relaunched). Also provides `listMcpInstances()`, `launchMcpApp()` and `McpClient`. |
 | Broker | `ui/mcpBroker.h`, `src/ui/vera-mcp.cpp` | `runMcpBroker(app, version)` is an MCP server on stdio with the tools `list_instances`, `launch`, `list_tools`, `call_tool`, `read_resource` and `close_instance`. It ships as `vera-mcp` (all apps) and is exposed by apps as `--mcp-broker` (one app). |
 
@@ -107,8 +108,8 @@ The id is reported in:
 
 ### WASM: commands only, no MCP
 
-MCP support is **native only**:
-- `mcpServer.cpp`, `mcpRegistry.cpp` and `mcpBroker.cpp` are left out of the library when building with Emscripten;
+MCP support is **native only, and Unix only** (the registry uses Unix sockets; on Windows the server works over stdio but can't listen):
+- `mcpServer.cpp`, `mcpTools.cpp`, `mcpRegistry.cpp` and `mcpBroker.cpp` are left out of the library when building with Emscripten;
 - `vera-mcp` isn't built for Emscripten;
 - including `mcpServer.h`, `mcpRegistry.h` or `mcpBroker.h` in a WASM build is a compile error.
 
@@ -130,6 +131,10 @@ Register **once** in the agent harness, for example `copilot mcp add vera -- /pa
 The `instance` argument may be an exact id, or an app name when only one instance of that app runs. It may be omitted when only one instance runs at all.
 
 An app can only be launched once it has been seen by the registry, through `--mcp-listen` or `--mcp-broker`. The launcher reuses the app's last working folder, which matters for apps that load assets relative to the cwd.
+
+### Uniforms
+
+`Shader` caches uniform locations per program (reset whenever it relinks) and only uploads a uniform when its value changed. `setUniform*` on the active shader uploads right away; values set while another shader is bound are stored and uploaded by the next `updateUniforms`. Textures are always re-bound. Never call `glUniform*` directly on a `vera::Shader` program: the cache wouldn't know.
 
 ### Shader diagnostics
 

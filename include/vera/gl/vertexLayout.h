@@ -27,6 +27,9 @@ public:
     void        enable(const Shader* _program);
     void        bind(const Shader* _program);
     void        unbind(const Shader* _program);
+    // Disables every attribute bind() enabled. Call it once drawn: an array left enabled keeps pointing at this
+    // layout's buffer, and once that buffer is deleted GL reads it as client memory on the next draw (a crash).
+    void        disable(const Shader* _program);
 
     GLint       getStride() const { return m_stride; };
 

@@ -12,7 +12,7 @@ The model: **every capability is a text command** (`trigger,arg1,arg2`). One `ve
 
 Add MCP tools only where agents need structured arguments or results, images, or waiting. Reference implementations:
 - glslViewer `src/main.cpp` (`mcpInit`, `commandsExecute`; commands run under a mutex);
-- Astros `src/main.cpp` and `src/commands.cpp` (commands go through a `CommandQueue` drained in `update()`).
+- Astros `src/main.cpp` and `src/commands.cpp` (a `vera::App`: uses `App::commands`/`commandQueue`, drained in `update()` under its sound lock).
 
 Read `deps/vera/AGENTS.md` (section "Commands and agent (MCP) support") for the full API.
 
@@ -38,15 +38,28 @@ Rules:
 - Return `false` when the line isn't yours or the arguments are wrong.
 - Flags: `COMMAND_READ_ONLY` (queries), `COMMAND_WRITES_FILES`, `COMMAND_BLOCKING`, `COMMAND_EXIT`.
 - Always provide `exit`/`quit` (`COMMAND_EXIT`). Brokers use `exit` to close instances.
+- Parse arguments with the strict helpers in `vera/ops/string.h` and `vera/ops/time.h`: `parseBool` (on/off, true/false, yes/no, 1/0), `parseNumber`, `parseLatLng`, `parseDateTime`. Don't write local parsers.
+- Plain settings (bool / enum / number) don't need hand-written commands: describe them as `vera::CommandOption`s and call `vera::addOptionCommands(commands, options)` (`vera/ui/commandOption.h`). That also adds an `options` command listing them all.
+
+```cpp
+#include "vera/ui/commandOption.h"
+vera::CommandOptionList options = {
+    vera::CommandOption::boolean("grid", "show the grid", [&]{ return grid ? 1.0 : 0.0; }, [&](double v){ grid = v != 0.0; return true; }),
+    vera::CommandOption::enumeration("mode", {"circular", "linear"}, "layout", [&]{ return (double)mode; }, [&](double v){ mode = (int)v; return true; }),
+    vera::CommandOption::number("fps", "<fps>", "frame cap (0: none)", [&]{ return fps; }, [&](double v){ if (v < 0) return false; fps = v; return true; }),
+};
+vera::addOptionCommands(commands, options);   // grid[,on|off]  mode[,circular|linear]  fps[,<fps>]  options
+```
 
 ## 2. Execute them with captured output
 
 - Call `vera::installCommandOutputRouter()` once at startup (again if ncurses replaces `std::cout`'s buffer).
 - `vera::executeCommand(commands, line, &mutex)` returns a `CommandResult {status, output, error, handledBy}`.
 - Where state isn't thread safe or needs the GL thread, use a `vera::CommandQueue`:
-  - other threads call `pushAndWait(line, result, timeoutMs)`;
-  - the main loop calls `queue.process(commands)` once per frame, for example in `update()`.
-  - Never call `pushAndWait` from the thread that calls `process`.
+  - other threads call `queue.run(line, timeoutMs)` (returns the `CommandResult`) or `pushAndWait`;
+  - the main loop calls `queue.process(commands)` once per frame.
+  - Never call `run`/`pushAndWait` from the thread that calls `process`.
+- **`vera::App` subclasses get this for free:** fill `App::commands` and use `app.commandQueue.run(line)`; `App` drains the queue before every `update()`. To drain it elsewhere (ex: inside your own lock), set `autoProcessCommands = false` in `setup()` and call `processCommands(&mutex)` where you want.
 
 ## 3. MCP server
 
@@ -59,25 +72,27 @@ void mcpInit(const std::string& _id, bool _stdio, bool _listen) {
     static vera::McpServer server("myapp", "1.0.0");
     server.setInstanceId(_id);                                  // "" = auto: myapp-<6hex>
     server.setInstructions("MyApp does X. Use run_command/list_commands; get_state for a summary.");
-    server.addCommandTools(commands, [](const std::string& l){ return runQueued(l); }); // or executeCommand(commands, l, &mutex)
+    server.addCommandTools(commands, [](const std::string& l){ return app.commandQueue.run(l); }); // or executeCommand(commands, l, &mutex)
     server.setInstanceInfo([](){ return Json{ {"files", loadedFiles()} }; });          // extra instance_info fields
 
     server.addTool("get_state", "Structured summary of ...", Json{ {"type","object"}, {"properties", Json::object()} },
         [](const Json& _args) {
             vera::McpServer::ToolResult r("text summary");
             r.structured = Json{ /* same data as JSON */ };
-            // r.images.push_back({ base64Png, "image/png" });     // for frame captures
             return r;
         }, true /* readOnly */);
     server.addResource("myapp://state", "state", "Current state", "application/json", [](){ return stateJson().dump(2); });
 
-    if (_stdio) {
-        server.setOnClose([](){ queue.push("exit"); });          // client gone → quit
-        server.startStdio();                                    // redirects fd 1 to stderr; don't print to stdout
-    }
-    if (_listen) server.startListening();                       // ~/.vera/mcp/<id>.sock + descriptor for brokers
+    // capture_frame: PNG image of the next frame. The callback asks the app to save a .png to that path
+    server.addCaptureFrameTool([](const std::string& path){ return app.commandQueue.run("screenshot," + path); });
+
+    // stdio: redirects fd 1 to stderr (don't print to stdout); the callback runs when the client leaves.
+    // listen: ~/.vera/mcp/<id>.sock + descriptor for brokers. Errors are printed as "// MCP: couldn't …"
+    server.start(_stdio, _listen, [](){ app.commandQueue.push("exit"); });
 }
 ```
+
+In a GL app, implement `screenshot` with `vera::saveFramebuffer(path, fbo, w, h)` or `vera::readPixels(...)` (`vera/gl/textureProps.h`); both restore the GL state they touch.
 
 Tool handlers run on server threads, one per socket session and possibly concurrently. Guard state, or hop through the queue.
 
@@ -99,7 +114,7 @@ Document the flags in the app's usage text and docs: `--mcp`, `--mcp-listen`, `-
 ## 5. WASM
 
 MCP is **not compiled for WASM**, so modules stay small:
-- VERA leaves the `mcp*.cpp` sources out of the library under Emscripten;
+- VERA leaves the `mcp*.cpp` sources (server, tools, registry, broker) out of the library under Emscripten;
 - the `mcp*.h` headers raise `#error` if included.
 
 Keep every MCP include, flag and call inside `#if !defined(__EMSCRIPTEN__)`. Export the command runner instead:
