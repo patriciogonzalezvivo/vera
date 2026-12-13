@@ -31,7 +31,7 @@ VERA brings low level support for moder CG techniques such us:
 - Centralize asset management (shaders, textures, models, fonts, lights, etc)
 
 VERA applications can be compiled as:
-- native OpenGL/ES app on Linux, Windows and MacOS (with support for ARM and x86 architectures). On Linux it uses Wayland by default, with X11 as a fallback (see `VERA_BACKEND` in [AGENTS.md](AGENTS.md#build))
+- native OpenGL/ES app on Linux, Windows and MacOS (with support for ARM and x86 architectures). On Linux it uses Wayland by default, with X11 as a fallback (see `VERA_BACKEND` in [AGENTS.md](AGENTS.md#build)). On hybrid-graphics laptops it automatically runs on the discrete GPU; set `VERA_GPU=integrated` to opt out
 - console OpenGL/ES app for embebed systems (such us Raspberry Pi, Nvidia Jetson Nano, Khadas VIM4, etc) with out window manager. A Raspberry Pi with no Wayland/X11 libraries installed selects this automatically
 - browser WASM/WebGL2 app 
 

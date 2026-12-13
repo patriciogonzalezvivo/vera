@@ -20,6 +20,70 @@
 #include "vera/ops/string.h"
 #include "glm/gtc/matrix_transform.hpp"
 
+// GPU selection on hybrid graphics (Optimus / PRIME / AMD switchable)
+//----------------------------------------------------
+#if defined(_WIN32) && (defined(_MSC_VER) || defined(__MINGW32__))
+// Hints for the NVIDIA / AMD drivers to prefer the high performance GPU
+extern "C" {
+    __declspec(dllexport) unsigned long NvOptimusEnablement = 0x00000001;
+    __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
+
+#if (defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)) && !defined(__EMSCRIPTEN__)
+    #include <cstdlib>
+    #include <dirent.h>
+    #include <unistd.h>
+    #define VERA_HAS_GPU_SELECT
+#endif
+
+#if defined(VERA_HAS_GPU_SELECT)
+// VERA_GPU=auto (default) | discrete | integrated. Variables already set by the user are never overridden.
+static void selectGPU() {
+    const char* pref = getenv("VERA_GPU");
+    std::string mode = pref ? pref : "auto";
+    if (mode == "integrated" || mode == "default" || mode == "off" || mode == "0")
+        return;
+
+    int nvidia = 0, amd = 0, other = 0;
+    DIR* dir = opendir("/sys/class/drm");
+    if (dir) {
+        while (struct dirent* e = readdir(dir)) {
+            std::string name = e->d_name;
+            // cardN only (skip cardN-HDMI-A-1 connectors and renderD nodes)
+            if (name.compare(0, 4, "card") != 0 || name.find('-') != std::string::npos)
+                continue;
+            std::ifstream f("/sys/class/drm/" + name + "/device/vendor");
+            std::string vendor;
+            if (f >> vendor) {
+                if (vendor == "0x10de") nvidia++;
+                else if (vendor == "0x1002") amd++;
+                else other++;
+            }
+        }
+        closedir(dir);
+    }
+
+    // Only hybrid systems need help: a single GPU is already the right one
+    bool hybrid = (nvidia + amd + other) > 1;
+    if (!hybrid)
+        return;
+
+    if (nvidia > 0 && access("/proc/driver/nvidia/version", F_OK) == 0) {
+        // PRIME render offload for NVIDIA proprietary driver (GLX and EGL/Wayland)
+        setenv("__NV_PRIME_RENDER_OFFLOAD", "1", 0);
+        setenv("__GLX_VENDOR_LIBRARY_NAME", "nvidia", 0);
+        setenv("__VK_LAYER_NV_optimus", "NVIDIA_only", 0);
+        const char* egl = "/usr/share/glvnd/egl_vendor.d/10_nvidia.json";
+        if (access(egl, R_OK) == 0)
+            setenv("__EGL_VENDOR_LIBRARY_FILENAMES", egl, 0);
+    }
+    else if (amd > 0 && (nvidia + other) > 0)
+        // Mesa offload (AMD dGPU + iGPU/other)
+        setenv("DRI_PRIME", "1", 0);
+}
+#endif
+
 // Common global variables
 //----------------------------------------------------
 static glm::ivec4               viewport;
@@ -1352,6 +1416,10 @@ int initGL(WindowProperties _prop) {
         std::cerr << "GLFW error 0x"<<std::hex<<err<<std::dec<<": "<<msg<<"\n";
     });
     
+    #if defined(VERA_HAS_GPU_SELECT)
+    selectGPU();
+    #endif
+
     if(!glfwInit()) {
         std::cerr << "ABORT: GLFW init failed" << std::endl;
         exit(-1);

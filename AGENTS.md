@@ -31,6 +31,12 @@ Build options:
   - Dev packages (Debian/Ubuntu): `libwayland-dev libxkbcommon-dev` for Wayland, `xorg-dev` for X11.
 - Building VERA on its own also builds `examples/`.
 
+Runtime GPU selection (hybrid graphics), in `src/window.cpp` (`selectGPU`, before `glfwInit`):
+- Linux/BSD: with more than one GPU in `/sys/class/drm`, an NVIDIA driver loaded sets the PRIME render-offload variables (`__NV_PRIME_RENDER_OFFLOAD`, `__GLX_VENDOR_LIBRARY_NAME`, `__EGL_VENDOR_LIBRARY_FILENAMES`, `__VK_LAYER_NV_optimus`); AMD + other GPU sets `DRI_PRIME=1`. Variables the user already set are never overridden. Single-GPU machines are untouched.
+- `VERA_GPU=integrated` (also `default`, `off`, `0`) disables it; offloading costs battery on laptops.
+- Windows: the executable exports `NvOptimusEnablement` and `AmdPowerXpressRequestHighPerformance`.
+- macOS and Emscripten: no-op (the OS picks the GPU).
+
 `vera-mcp` (the standalone MCP broker) is built next to the app binary, in `${CMAKE_BINARY_DIR}`. It isn't built for Emscripten or Windows. With Emscripten the MCP sources aren't compiled at all; see [WASM: commands only, no MCP](#wasm-commands-only-no-mcp).
 
 ---
