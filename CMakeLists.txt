@@ -11,6 +11,8 @@ set(CMAKE_CXX_STANDARD 14)
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/")
 add_compile_options(-DGLM_FORCE_CXX11 -fPIE -fPIC)
 
+include(VeraBackend)
+
 if (NO_X11 OR FORCE_DRM)
     add_compile_options(-std=c++14 -fpermissive -Wno-psabi)
 endif()

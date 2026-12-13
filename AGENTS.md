@@ -24,6 +24,11 @@ source <emsdk>/emsdk_env.sh && emcmake cmake -B build_wasm && cmake --build buil
 
 Build options:
 - `ENABLE_LIBAV` (default `ON`): FFmpeg audio/video streams.
+- `VERA_BACKEND` (default `auto`; Linux/BSD only): window backend, chosen in `cmake/VeraBackend.cmake`.
+  - `auto` prefers Wayland; X11 is also built when its dev headers are installed, so GLFW falls back to it inside an X11 session. With only one of them installed, that one is used. With neither, a Raspberry Pi falls back to the console DRM/Broadcom driver (like `NO_X11`) and any other machine stops with an error listing the packages to install.
+  - `wayland`, `x11` or `drm` force one backend and fail if its dev files are missing.
+  - Legacy switches still work: `-DWAYLAND=ON` (Wayland only), `-DNO_X11=ON` / `-DFORCE_DRM=ON` (console driver).
+  - Dev packages (Debian/Ubuntu): `libwayland-dev libxkbcommon-dev` for Wayland, `xorg-dev` for X11.
 - Building VERA on its own also builds `examples/`.
 
 `vera-mcp` (the standalone MCP broker) is built next to the app binary, in `${CMAKE_BINARY_DIR}`. It isn't built for Emscripten or Windows. With Emscripten the MCP sources aren't compiled at all; see [WASM: commands only, no MCP](#wasm-commands-only-no-mcp).
