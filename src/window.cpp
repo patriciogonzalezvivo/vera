@@ -32,12 +32,54 @@ extern "C" {
 
 #if (defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)) && !defined(__EMSCRIPTEN__)
     #include <cstdlib>
+    #include <iterator>
+    #include <vector>
     #include <dirent.h>
     #include <unistd.h>
     #define VERA_HAS_GPU_SELECT
 #endif
 
 #if defined(VERA_HAS_GPU_SELECT)
+static bool gpu_offload_applied = false;
+static std::vector<std::string> gpu_offload_vars;
+
+// Sets a variable only if the user didn't, remembering it so it can be undone
+static void setOffloadVar(const char* name, const char* value) {
+    if (getenv(name))
+        return;
+    setenv(name, value, 1);
+    gpu_offload_vars.push_back(name);
+}
+
+// Restart the process with the offload disabled, so a failed discrete GPU never prevents the app from starting
+static void retryOnIntegratedGPU() {
+    if (!gpu_offload_applied)
+        return;
+
+    std::ifstream f("/proc/self/cmdline", std::ios::binary);
+    std::string data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    std::vector<std::string> args;
+    size_t start = 0;
+    while (start < data.size()) {
+        size_t end = data.find('\0', start);
+        if (end == std::string::npos) end = data.size();
+        args.push_back(data.substr(start, end - start));
+        start = end + 1;
+    }
+    if (args.empty())
+        return;
+
+    std::vector<char*> argv;
+    for (auto& a : args) argv.push_back(&a[0]);
+    argv.push_back(NULL);
+
+    std::cerr << "WARNING: the discrete GPU can't be used here, restarting on the integrated GPU" << std::endl;
+    for (const auto& v : gpu_offload_vars)
+        unsetenv(v.c_str());
+    setenv("VERA_GPU", "integrated", 1);
+    execv("/proc/self/exe", argv.data());
+}
+
 // VERA_GPU=auto (default) | discrete | integrated. Variables already set by the user are never overridden.
 static void selectGPU() {
     const char* pref = getenv("VERA_GPU");
@@ -71,16 +113,19 @@ static void selectGPU() {
 
     if (nvidia > 0 && access("/proc/driver/nvidia/version", F_OK) == 0) {
         // PRIME render offload for NVIDIA proprietary driver (GLX and EGL/Wayland)
-        setenv("__NV_PRIME_RENDER_OFFLOAD", "1", 0);
-        setenv("__GLX_VENDOR_LIBRARY_NAME", "nvidia", 0);
-        setenv("__VK_LAYER_NV_optimus", "NVIDIA_only", 0);
+        gpu_offload_applied = true;
+        setOffloadVar("__NV_PRIME_RENDER_OFFLOAD", "1");
+        setOffloadVar("__GLX_VENDOR_LIBRARY_NAME", "nvidia");
+        setOffloadVar("__VK_LAYER_NV_optimus", "NVIDIA_only");
         const char* egl = "/usr/share/glvnd/egl_vendor.d/10_nvidia.json";
         if (access(egl, R_OK) == 0)
-            setenv("__EGL_VENDOR_LIBRARY_FILENAMES", egl, 0);
+            setOffloadVar("__EGL_VENDOR_LIBRARY_FILENAMES", egl);
     }
-    else if (amd > 0 && (nvidia + other) > 0)
+    else if (amd > 0 && (nvidia + other) > 0) {
         // Mesa offload (AMD dGPU + iGPU/other)
-        setenv("DRI_PRIME", "1", 0);
+        gpu_offload_applied = true;
+        setOffloadVar("DRI_PRIME", "1");
+    }
 }
 #endif
 
@@ -1529,6 +1574,10 @@ int initGL(WindowProperties _prop) {
 
     if (!window) {
         glfwTerminate();
+        #if defined(VERA_HAS_GPU_SELECT)
+        // The discrete GPU can't drive this session (e.g. NVIDIA EGL on a Wayland compositor running on the iGPU)
+        retryOnIntegratedGPU();
+        #endif
         std::cerr << "ABORT: GLFW create window failed" << std::endl;
         exit(-1);
     }
