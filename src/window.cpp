@@ -77,6 +77,7 @@ static void retryOnIntegratedGPU() {
     for (const auto& v : gpu_offload_vars)
         unsetenv(v.c_str());
     setenv("VERA_GPU", "integrated", 1);
+    setenv("VERA_GPU_FALLBACK", "1", 1);    // apps parsing a GPU flag must not override the fallback
     execv("/proc/self/exe", argv.data());
 }
 

@@ -117,6 +117,17 @@ public:
     // goes to a temporary file ($TMPDIR/<name>-<instance>-<n>.png) that is removed afterwards.
     void    addCaptureFrameTool(std::function<CommandResult(const std::string& _path)> _screenshot, int _defaultTimeoutMs = 10000);
 
+    // Same as above, but the callback also receives the tool arguments, and _extraProperties (JSON schema
+    // properties, ex: {"buffer": {"type": "string"}}) extend the tool input so apps can offer options such as
+    // capturing a specific render pass.
+    typedef std::function<CommandResult(const std::string& _path, const Json& _args)> CaptureHandler;
+    void    addCaptureFrameTool(CaptureHandler _capture, int _defaultTimeoutMs = 10000, const Json& _extraProperties = Json::object());
+
+    // Add a "diff_frames" tool: compares two PNG files, or a PNG against the live frame (when "b" is omitted,
+    // captured with _capture like capture_frame). Returns error metrics (mean error, RMSE, PSNR, percentage of
+    // pixels over a threshold, bounding box of the changes) and a heatmap image of the differences.
+    void    addDiffFramesTool(CaptureHandler _capture, int _defaultTimeoutMs = 10000, const Json& _extraProperties = Json::object());
+
     // Listen on a private Unix socket and advertise this instance in the registry folder
     // (see mcpRegistry.h), so a broker registered once in the agent harness (vera-mcp or
     // `app --mcp-broker`) can find and drive any running instance. Each connection is an
@@ -130,6 +141,10 @@ public:
     bool    isRunning() const { return m_running; }
 
     void    removeTool(const std::string& _name);
+
+    // Run a registered tool directly (ex: a tool built on top of capture_frame). Unknown tools and
+    // exceptions come back as an error result.
+    ToolResult  runTool(const std::string& _name, const Json& _args = Json::object());
 
     // Called when the client closes the stream (stdin EOF)
     void    setOnClose(std::function<void()> _onClose) { m_onClose = _onClose; }

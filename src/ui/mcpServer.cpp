@@ -214,19 +214,30 @@ void McpServer::addCommandTools(const CommandList& _commands, CommandExecutor _e
     run.inputSchema = {
         {"type", "object"},
         {"properties", {
-            {"command", {{"type", "string"}, {"description", "a single command line, ex: 'camera_position,0,0,5'"}}},
+            {"command", {{"type", "string"}, {"description", "a command line, ex: 'camera_position,0,0,5' (several lines separated by new lines run in order)"}}},
             {"commands", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "several command lines executed in order"}}},
             {"stop_on_error", {{"type", "boolean"}, {"description", "stop executing 'commands' at the first failing one (default true)"}}}
         }}
     };
     run.handler = [_executor](const Json& _args) {
         std::vector<std::string> lines;
+        // several lines in one string (separated by new lines) run in order too
+        auto addLines = [&lines](const std::string& _text) {
+            std::stringstream ss(_text);
+            std::string line;
+            while (std::getline(ss, line)) {
+                if (!line.empty() && line.back() == '\r')
+                    line.pop_back();
+                if (line.find_first_not_of(" \t") != std::string::npos)
+                    lines.push_back(line);
+            }
+        };
         if (_args.contains("command") && _args["command"].is_string())
-            lines.push_back(_args["command"].get<std::string>());
+            addLines(_args["command"].get<std::string>());
         if (_args.contains("commands") && _args["commands"].is_array())
             for (const Json& c : _args["commands"])
                 if (c.is_string())
-                    lines.push_back(c.get<std::string>());
+                    addLines(c.get<std::string>());
 
         if (lines.empty())
             return ToolResult("missing 'command' or 'commands' argument", true);
@@ -551,6 +562,18 @@ McpServer::Json McpServer::callTool(const Json& _params) {
     if (r.structured.is_object())
         rta["structuredContent"] = r.structured;
     return rta;
+}
+
+McpServer::ToolResult McpServer::runTool(const std::string& _name, const Json& _args) {
+    std::map<std::string, Tool>::const_iterator it = m_tools.find(_name);
+    if (it == m_tools.end())
+        return ToolResult("unknown tool '" + _name + "'", true);
+    try {
+        return it->second.handler(_args);
+    }
+    catch (const std::exception& e) {
+        return ToolResult(std::string("exception: ") + e.what(), true);
+    }
 }
 
 McpServer::Json McpServer::readResource(const Json& _params) {
