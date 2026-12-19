@@ -13,7 +13,7 @@ public:
     glm::vec3 min;
     glm::vec3 max;
     
-    BoundingBox(): min(std::numeric_limits<float>::max()), max(std::numeric_limits<float>::min()) {}
+    BoundingBox(): min(std::numeric_limits<float>::max()), max(std::numeric_limits<float>::lowest()) {}
     BoundingBox(const glm::vec2 & _center) { set(_center); }
     BoundingBox(const glm::vec3 & _center) { set(_center); }
     BoundingBox(const glm::vec4 & _b) { set(_b); }
@@ -33,7 +33,7 @@ public:
             max = _b->max;
         } else {
             min = glm::vec3(std::numeric_limits<float>::max());
-            max = glm::vec3(std::numeric_limits<float>::min());
+            max = glm::vec3(std::numeric_limits<float>::lowest());
         }
     }
     void        operator = (const glm::vec4& _b) { set(_b); }
@@ -167,7 +167,7 @@ public:
 
     void        clean() { 
         min = glm::vec3(std::numeric_limits<float>::max()); 
-        max = glm::vec3(std::numeric_limits<float>::min()); 
+        max = glm::vec3(std::numeric_limits<float>::lowest()); 
     }
     
 };

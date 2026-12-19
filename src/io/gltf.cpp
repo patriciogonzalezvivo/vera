@@ -661,12 +661,18 @@ void extractMesh(const tinygltf::Model& _model, const tinygltf::Mesh& _mesh, glm
 void applyGltfLight(Light* _light, const tinygltf::Light& _l, const glm::mat4& _matrix) {
     // A glTF light shines down its node's local -Z; its position is the node's
     // world translation.
-    _light->setPosition( glm::vec3(_matrix[3]) );
-    _light->direction = glm::normalize(glm::mat3(_matrix) * glm::vec3(0.0f, 0.0f, -1.0f));
-
     if (_l.type == "directional")   _light->setType(LIGHT_DIRECTIONAL);
     else if (_l.type == "spot")     _light->setType(LIGHT_SPOT);
     else                            _light->setType(LIGHT_POINT); // "point"
+
+    _light->setPosition( glm::vec3(_matrix[3]) );
+    _light->setDirection( glm::mat3(_matrix) * glm::vec3(0.0f, 0.0f, -1.0f) );
+
+    if (_l.type == "spot") {
+        float outer = (float)_l.spot.outerConeAngle;
+        float inner = glm::clamp((float)_l.spot.innerConeAngle, 0.0f, outer);
+        _light->setSpotAngle(outer, outer > 0.0f ? 1.0f - inner / outer : 0.0f);
+    }
 
     if (_l.color.size() == 3)
         _light->color = glm::vec3((float)_l.color[0], (float)_l.color[1], (float)_l.color[2]);

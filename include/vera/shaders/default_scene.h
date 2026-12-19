@@ -1,5 +1,7 @@
 #pragma once
 
+#include "lights.h"
+
 // DEFAULT SHADERS
 // -----------------------------------------------------
 const std::string default_scene_vert = R"(
@@ -503,18 +505,12 @@ uniform vec3        u_camera;
 uniform float       u_cameraNearClip;
 uniform float       u_cameraFarClip;
 
-uniform vec3        u_light;
-uniform vec3        u_lightColor;
-uniform float       u_lightFalloff;
-uniform float       u_lightIntensity;
-
 uniform float       u_iblLuminance;
 
 uniform samplerCube u_cubeMap;
 uniform vec3        u_SH[9];
 
 #ifdef LIGHT_SHADOWMAP
-uniform sampler2D   u_lightShadowMap;
 uniform mat4        u_lightMatrix;
 varying vec4        v_lightCoord;
 #endif
@@ -539,14 +535,8 @@ varying mat3        v_tangentToWorld;
 #define CAMERA_POSITION     u_camera
 #define IBL_LUMINANCE       u_iblLuminance
 
-#define LIGHT_DIRECTION     u_light
-#define LIGHT_COLOR         u_lightColor
-#define LIGHT_FALLOFF       u_lightFalloff
-#define LIGHT_INTENSITY     u_lightIntensity
-#define LIGHT_COORD         v_lightCoord
-
 #include "lygia/lighting/material/new.glsl"
-#include "lygia/lighting/pbr.glsl"
+)" + vera_lights_glsl + R"(
 #include "lygia/color/space/linear2gamma.glsl"
 
 float checkBoard(vec2 uv, vec2 _scale) {
@@ -581,7 +571,11 @@ void main(void) {
     material.albedo.rgb = vec3(0.5) + checkBoard(v_texcoord, vec2(8.0)) * 0.5;
     #endif
 
-    color = pbr(material);
+    #ifdef MODEL_VERTEX_NORMAL
+    color = lightPbr(material, v_normal);
+    #else
+    color = lightPbr(material);
+    #endif
     color = linear2gamma(color);
 #endif
 
@@ -599,36 +593,30 @@ uniform vec3        u_camera;
 uniform float       u_cameraNearClip;
 uniform float       u_cameraFarClip;
 
-uniform vec3        u_light;
-uniform vec3        u_lightColor;
-uniform float       u_lightFalloff;
-uniform float       u_lightIntensity;
-
 uniform float       u_iblLuminance;
 
 uniform samplerCube u_cubeMap;
 uniform vec3        u_SH[9];
 
 #ifdef LIGHT_SHADOWMAP
-uniform sampler2D   u_lightShadowMap;
 uniform mat4        u_lightMatrix;
-int     vec4        v_lightCoord;
+in      vec4        v_lightCoord;
 #endif
 
 uniform vec2        u_resolution;
 uniform float       u_time;
 
-int     vec4        v_position;
-int     vec4        v_color;
-int     vec3        v_normal;
+in      vec4        v_position;
+in      vec4        v_color;
+in      vec3        v_normal;
 
 #ifdef MODEL_VERTEX_TEXCOORD
-int     vec2        v_texcoord;
+in      vec2        v_texcoord;
 #endif
 
 #ifdef MODEL_VERTEX_TANGENT
-int     vec4        v_tangent;
-int     mat3        v_tangentToWorld;
+in      vec4        v_tangent;
+in      mat3        v_tangentToWorld;
 #endif
 
 out vec4        fragColor;
@@ -637,14 +625,8 @@ out vec4        fragColor;
 #define CAMERA_POSITION     u_camera
 #define IBL_LUMINANCE       u_iblLuminance
 
-#define LIGHT_DIRECTION     u_light
-#define LIGHT_COLOR         u_lightColor
-#define LIGHT_FALLOFF       u_lightFalloff
-#define LIGHT_INTENSITY     u_lightIntensity
-#define LIGHT_COORD         v_lightCoord
-
 #include "lygia/lighting/material/new.glsl"
-#include "lygia/lighting/pbr.glsl"
+)" + vera_lights_glsl + R"(
 #include "lygia/color/space/linear2gamma.glsl"
 
 float checkBoard(vec2 uv, vec2 _scale) {
@@ -679,7 +661,11 @@ void main(void) {
     material.albedo.rgb = vec3(0.5) + checkBoard(v_texcoord, vec2(8.0)) * 0.5;
     #endif
 
-    color = pbr(material);
+    #ifdef MODEL_VERTEX_NORMAL
+    color = lightPbr(material, v_normal);
+    #else
+    color = lightPbr(material);
+    #endif
     color = linear2gamma(color);
 #endif
 

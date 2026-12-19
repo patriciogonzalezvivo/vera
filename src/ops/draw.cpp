@@ -1720,44 +1720,11 @@ Shader* shader(Shader* _program) {
     _program->setUniform("u_modelMatrix", matrix_world );
 
     if (lights_enabled) {
-        // Pass Light Uniforms
-        if (main_scene->lights.size() == 1) {
-            LightsMap::iterator it = main_scene->lights.begin();
-
-            _program->setUniform("u_lightColor", it->second->color);
-            _program->setUniform("u_lightIntensity", it->second->intensity);
-
-            // if (it->second->getLightType() != vera::LIGHT_DIRECTIONAL)
-            _program->setUniform("u_light", it->second->getPosition());
-            if (it->second->getLightType() == vera::LIGHT_DIRECTIONAL || it->second->getLightType() == vera::LIGHT_SPOT)
-                _program->setUniform("u_lightDirection", it->second->direction);
-            if (it->second->falloff > 0)
-                _program->setUniform("u_lightFalloff", it->second->falloff);
-
-            _program->setUniform("u_lightMatrix", it->second->getBiasMVPMatrix() );
-
-            if (it->second->getShadowMap()->isAllocated())
-                _program->setUniformDepthTexture("u_lightShadowMap", it->second->getShadowMap(), _program->textureIndex++ );
+        // The primary light is u_light, the rest use their name (u_light1, ...)
+        for (LightsMap::iterator it = main_scene->lights.begin(); it != main_scene->lights.end(); ++it) {
+            std::string name = (main_scene->lights.size() == 1 || it->first == "default") ? "u_light" : "u_" + it->first;
+            it->second->feedTo(_program, name);
         }
-        else {
-            for (LightsMap::iterator it = main_scene->lights.begin(); it != main_scene->lights.end(); ++it) {
-                std::string name = "u_" + it->first;
-
-                _program->setUniform(name + "Color", it->second->color);
-                _program->setUniform(name + "Intensity", it->second->intensity);
-                if (it->second->getLightType() != vera::LIGHT_DIRECTIONAL)
-                    _program->setUniform(name, it->second->getPosition());
-                if (it->second->getLightType() == vera::LIGHT_DIRECTIONAL || it->second->getLightType() == vera::LIGHT_SPOT)
-                    _program->setUniform(name + "Direction", it->second->direction);
-                if (it->second->falloff > 0)
-                    _program->setUniform(name +"Falloff", it->second->falloff);
-
-                _program->setUniform(name + "Matrix", it->second->getBiasMVPMatrix() );
-
-                if (it->second->getShadowMap()->isAllocated())
-                    _program->setUniformDepthTexture(name + "ShadowMap", it->second->getShadowMap(), _program->textureIndex++ );
-            }
-        } 
     }
 
     return _program;

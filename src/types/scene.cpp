@@ -49,6 +49,7 @@ Scene::Scene():
 
     // Defualt light source
     lights["default"] = new Light(glm::vec3(0.0, 1000.0, 1000.0), -1.0);
+    lights["default"]->setType(LIGHT_DIRECTIONAL);
 }
 
 Scene::~Scene() {
@@ -741,39 +742,23 @@ void Scene::clearCameras() {
 // LIGHTS
 //
 void Scene::printLights() {
-    // Pass Light Uniforms
-    if (lights.size() == 1) {
-        LightsMap::iterator it = lights.begin();
-
-        std::cout << "// " << it->first << std::endl;
-        if (it->second->getLightType() != LIGHT_DIRECTIONAL)
-            std::cout << "unifrom vect3 u_light; // " << toString( it->second->getPosition() ) << std::endl;
-        std::cout << "unifrom vect3 u_lightColor; // " << toString( it->second->color )  << std::endl;
-        if (it->second->getLightType() == LIGHT_DIRECTIONAL || it->second->getLightType() == LIGHT_SPOT)
-            std::cout << "unifrom vect3 u_lightDirection; // " << toString( it->second->direction ) << std::endl;
-        std::cout << "unifrom float u_lightIntensity; // " << toString( it->second->intensity, 3) << std::endl;
-        if (it->second->falloff > 0.0)
-            std::cout << "unifrom float u_lightFalloff; // " << toString( it->second->falloff, 3) << std::endl;
-        
-        // std::cout << "unifrom mat4 u_lightMatrix;";
-        // std::cout << "unifrom sampler2D u_lightShadowMap; ";
-    }
-    else {
-        // TODO:
-        //      - Lights should be pass as structs?? 
-
-        for (LightsMap::iterator it = lights.begin(); it != lights.end(); ++it) {
-            std::string name = "u_" + it->first;
-            std::cout << "// " << it->first << std::endl;
-            if (it->second->getLightType() != LIGHT_DIRECTIONAL)
-                std::cout << "uniform vec3 u_light; // " << toString( it->second->getPosition() ) << std::endl;
-            std::cout << "uniform vec3 u_lightColor; // " << toString( it->second->color )  << std::endl;
-            if (it->second->getLightType() == LIGHT_DIRECTIONAL || it->second->getLightType() == LIGHT_SPOT)
-                std::cout << "uniform vec3 u_lightDirection; // " << toString( it->second->direction ) << std::endl;
-            std::cout << "uniform float u_lightIntensity; // " << toString( it->second->intensity, 3) << std::endl;
-            if (it->second->falloff > 0.0)
-                std::cout << "uniform float u_lightFalloff; // " << toString( it->second->falloff, 3) << std::endl;
-        }
+    static const char* types[] = { "directional", "point", "spot" };
+    for (LightsMap::iterator it = lights.begin(); it != lights.end(); ++it) {
+        // the primary light is u_light, the rest use their name (u_light1, ...)
+        std::string name = (lights.size() == 1 || it->first == "default") ? "u_light" : "u_" + it->first;
+        Light* l = it->second;
+        std::cout << "// " << it->first << " (" << types[l->getLightType()] << ")" << std::endl;
+        std::cout << "uniform vec3  " << name << ";            // " << toString( l->getPosition() ) << std::endl;
+        std::cout << "uniform vec3  " << name << "Color;       // " << toString( l->color ) << std::endl;
+        std::cout << "uniform vec3  " << name << "Direction;   // " << toString( l->direction ) << std::endl;
+        std::cout << "uniform float " << name << "Intensity;   // " << toString( l->intensity, 3 ) << std::endl;
+        if (l->falloff > 0.0)
+            std::cout << "uniform float " << name << "Falloff;     // " << toString( l->falloff, 3 ) << std::endl;
+        std::cout << "uniform int   " << name << "Type;        // " << (int)l->getLightType() << std::endl;
+        if (l->getLightType() == LIGHT_SPOT)
+            std::cout << "uniform vec2  " << name << "SpotCone;    // " << toString( glm::degrees(l->spotAngle), 1 ) << " deg, blend " << toString( l->spotBlend, 2 ) << std::endl;
+        if (l->getShadowTilesTotal() > 0)
+            std::cout << "uniform sampler2D " << name << "ShadowMap; // " << l->getShadowMap()->getWidth() << "x" << l->getShadowMap()->getHeight() << ", " << l->getShadowTilesTotal() << " tile(s)" << std::endl;
     }
 }
 

@@ -1,11 +1,14 @@
 #include "vera/ops/fs.h"
 #include "vera/ops/string.h"
 #include "lygia.h"
+#include "vera/shaders/lights.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include <sstream>
+#include <set>
 #include <iostream>     // cout
 #include <fstream>      // File
 #include <iterator>     // std::back_inserter
@@ -22,6 +25,53 @@
 
 
 namespace vera {
+
+// Name declared by a "uniform <type> <name>[...];" line, or "" for any other line
+static std::string uniformName(const std::string& _line) {
+    std::istringstream iss(_line);
+    std::string keyword, type, name;
+    if (!(iss >> keyword >> type >> name) || keyword != "uniform")
+        return "";
+    size_t end = name.find_first_of("[;");
+    return name.substr(0, end);
+}
+
+// GLSL that ships with VERA (#include "vera/lights.glsl"), then LYGIA's bundle.
+// VERA's files include LYGIA by its root ("lygia/..."), not relative to "vera/".
+// vera/lights.glsl declares the u_light* uniforms it needs; the ones the shader
+// already declared above the #include are left out instead of redefined.
+static bool isBuiltinGlslFile(const std::string& _path) {
+    const std::string lights = "vera/lights.glsl";
+    return _path.size() >= lights.size() && _path.compare(_path.size() - lights.size(), lights.size(), lights) == 0;
+}
+
+static std::string getBuiltinGlslFile(const std::string& _path, const std::string& _before) {
+    if (!isBuiltinGlslFile(_path))
+        return getLygiaFile(_path);
+
+    std::set<std::string> declared;
+    std::istringstream before(_before);
+    std::string line;
+    while (std::getline(before, line)) {
+        std::string name = uniformName(line);
+        if (!name.empty())
+            declared.insert(name);
+    }
+    if (declared.empty())
+        return vera_lights_glsl;
+
+    std::string rta;
+    std::istringstream chunk(vera_lights_glsl);
+    while (std::getline(chunk, line)) {
+        if (declared.count(uniformName(line)))
+            rta += "// " + line;
+        else
+            rta += line;
+        rta += "\n";
+    }
+    return rta;
+}
+
 
 bool haveExt(const std::string& _file, const std::string& _ext){
     return _file.find( "." + _ext) != std::string::npos;
@@ -327,7 +377,7 @@ bool loadGlslFrom(const std::string &_path, std::string *_into, const std::vecto
                 mapRollback(mark);
 
                 // Try to load from lygia
-                newBuffer = getLygiaFile(dependency);
+                newBuffer = getBuiltinGlslFile(dependency, *_into);
                 
                 if (newBuffer.empty()) {
                     std::cerr << "Error: " << dependency << " not found at " << original_path << std::endl;
@@ -338,7 +388,7 @@ bool loadGlslFrom(const std::string &_path, std::string *_into, const std::vecto
                 std::string processedBuffer;
 
                 // Get the folder of the dependency to be use as PWD for recursive calls
-                std::string depFolder = getBaseDir(dependency);
+                std::string depFolder = isBuiltinGlslFile(dependency) ? "" : getBaseDir(dependency);
 
                 resolveGlslNamed(newBuffer, dependency, depFolder, &processedBuffer, _include_folders, _dependencies);
                 
@@ -496,7 +546,7 @@ static bool resolveGlslNamed(const std::string& _src, const std::string& _name, 
                 mapRollback(mark);
 
                 // Try to load from lygia
-                newBuffer = getLygiaFile(dependency);
+                newBuffer = getBuiltinGlslFile(dependency, *_into);
                 
                 if (newBuffer.empty()) {
                     std::cerr << "Error: " << dependency << " not found at " << std::endl;
@@ -507,7 +557,7 @@ static bool resolveGlslNamed(const std::string& _src, const std::string& _name, 
                 std::string processedBuffer;
                 
                 // Get the folder of the dependency to be use as PWD for recursive calls
-                std::string depFolder = getBaseDir(dependency);
+                std::string depFolder = isBuiltinGlslFile(dependency) ? "" : getBaseDir(dependency);
 
                 resolveGlslNamed(newBuffer, dependency, depFolder, &processedBuffer, _include_folders, _dependencies);
 
