@@ -34,6 +34,7 @@ Build options:
 Runtime GPU selection (hybrid graphics), in `src/window.cpp` (`selectGPU`, before `glfwInit`):
 - Linux/BSD: with more than one GPU in `/sys/class/drm`, an NVIDIA driver loaded sets the PRIME render-offload variables (`__NV_PRIME_RENDER_OFFLOAD`, `__GLX_VENDOR_LIBRARY_NAME`, `__EGL_VENDOR_LIBRARY_FILENAMES`, `__VK_LAYER_NV_optimus`); AMD + other GPU sets `DRI_PRIME=1`. Variables the user already set are never overridden. Single-GPU machines are untouched.
 - `VERA_GPU=integrated` (also `default`, `off`, `0`) disables it; offloading costs battery on laptops. Apps can expose it as a flag by setting `VERA_GPU` before the window is created (glslViewer: `--gpu auto|discrete|integrated`). When the discrete GPU fails, VERA re-executes the app with `VERA_GPU=integrated` and `VERA_GPU_FALLBACK=1`; a flag must not override `VERA_GPU` in that case.
+- `VERA_GPU=amd` (also `radeon`) forces the AMD GPU through Mesa (`DRI_PRIME=pci-...`, Mesa GLX/EGL vendor) and unsets NVIDIA offload variables inherited from the environment, so the NVIDIA GPU stays free (e.g. for an LLM). Without an AMD GPU it warns and keeps the default.
 - Windows: the executable exports `NvOptimusEnablement` and `AmdPowerXpressRequestHighPerformance`.
 - macOS and Emscripten: no-op (the OS picks the GPU).
 

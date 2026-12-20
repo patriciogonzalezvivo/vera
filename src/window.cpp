@@ -81,10 +81,55 @@ static void retryOnIntegratedGPU() {
     execv("/proc/self/exe", argv.data());
 }
 
-// VERA_GPU=auto (default) | discrete | integrated. Variables already set by the user are never overridden.
+// VERA_GPU=amd: render with the AMD GPU through Mesa, undoing any NVIDIA offload
+// variables inherited from the environment (e.g. a service unit). False when there is no AMD GPU.
+static bool forceAMD() {
+    std::string pci;
+    DIR* dir = opendir("/sys/class/drm");
+    if (dir) {
+        while (struct dirent* e = readdir(dir)) {
+            std::string name = e->d_name;
+            if (name.compare(0, 4, "card") != 0 || name.find('-') != std::string::npos)
+                continue;
+            std::ifstream f("/sys/class/drm/" + name + "/device/vendor");
+            std::string vendor;
+            if (!(f >> vendor) || vendor != "0x1002")
+                continue;
+            char link[256];
+            ssize_t n = readlink(("/sys/class/drm/" + name + "/device").c_str(), link, sizeof(link) - 1);
+            if (n <= 0)
+                continue;
+            pci.assign(link, n);
+            pci = pci.substr(pci.rfind('/') + 1);   // 0000:04:00.0
+            break;
+        }
+        closedir(dir);
+    }
+    if (pci.empty())
+        return false;
+
+    for (char& c : pci)
+        if (c == ':' || c == '.') c = '_';
+    unsetenv("__NV_PRIME_RENDER_OFFLOAD");
+    unsetenv("__VK_LAYER_NV_optimus");
+    setenv("__GLX_VENDOR_LIBRARY_NAME", "mesa", 1);
+    const char* egl = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
+    if (access(egl, R_OK) == 0)
+        setenv("__EGL_VENDOR_LIBRARY_FILENAMES", egl, 1);
+    setenv("DRI_PRIME", ("pci-" + pci).c_str(), 1);
+    return true;
+}
+
+// VERA_GPU=auto (default) | discrete | integrated | amd. Variables already set by the user are never overridden
+// (except with amd, which is an explicit choice).
 static void selectGPU() {
     const char* pref = getenv("VERA_GPU");
     std::string mode = pref ? pref : "auto";
+    if (mode == "amd" || mode == "radeon") {
+        if (!forceAMD())
+            std::cerr << "WARNING: VERA_GPU=" << mode << " but no AMD GPU was found, using the default GPU" << std::endl;
+        return;
+    }
     if (mode == "integrated" || mode == "default" || mode == "off" || mode == "0")
         return;
 
