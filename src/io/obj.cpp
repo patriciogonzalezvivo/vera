@@ -385,7 +385,8 @@ bool loadOBJ(const std::string& _filename, Scene* _scene, bool _verbose, const s
             if (_verbose)
                 std::cout << "Add Material " << materials[m].name << std::endl;
 
-            _scene->materials[ materials[m].name ] = InitMaterial( materials[m], _scene, base_dir );
+            Material* initMat = InitMaterial( materials[m], _scene, base_dir ); // built before operator[] inserts a null entry InitMaterial would return
+            _scene->materials[ materials[m].name ] = initMat;
         }
     }
 

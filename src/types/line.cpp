@@ -1,4 +1,5 @@
 #include "vera/types/line.h"
+#include <algorithm>
 
 namespace vera {
 
