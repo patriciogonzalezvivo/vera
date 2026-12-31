@@ -1,11 +1,11 @@
 #include "vera/ui/mcpBroker.h"
 #include "vera/ui/mcpRegistry.h"
 #include "vera/ui/mcpServer.h"
+#include "vera/ops/string.h"
 
 #include <chrono>
 #include <thread>
 #include <iostream>
-#include <algorithm>
 
 #if !defined(_WIN32)
 #include <unistd.h>
@@ -18,11 +18,6 @@ namespace {
 
 typedef McpServer::Json         Json;
 typedef McpServer::ToolResult   ToolResult;
-
-std::string lowerCase(std::string _s) {
-    std::transform(_s.begin(), _s.end(), _s.begin(), [](unsigned char c){ return (char)std::tolower(c); });
-    return _s;
-}
 
 std::string argString(const Json& _args, const std::string& _key) {
     if (_args.contains(_key) && _args[_key].is_string())
@@ -44,7 +39,7 @@ bool resolveInstance(const std::string& _filter, const std::string& _ref, McpIns
                 return true;
             }
         for (const McpInstance& i : all)
-            if (lowerCase(i.app) == lowerCase(_ref))
+            if (toLower(i.app) == toLower(_ref))
                 candidates.push_back(i);
     }
 
@@ -174,7 +169,7 @@ int runMcpBroker(const std::string& _app, const std::string& _version) {
             Json apps = Json::array();
             Json known = listMcpApps();
             for (Json::iterator it = known.begin(); it != known.end(); ++it)
-                if (filter.empty() || lowerCase(it.key()) == lowerCase(filter))
+                if (filter.empty() || toLower(it.key()) == toLower(filter))
                     apps.push_back({ {"app", it.key()}, {"exe", it.value().value("exe", "")}, {"cwd", it.value().value("cwd", "")} });
 
             if (text.empty())
@@ -203,7 +198,7 @@ int runMcpBroker(const std::string& _app, const std::string& _version) {
                 app = filter;
             if (app.empty())
                 return ToolResult("say which 'app' to launch (see list_instances)", true);
-            if (!filter.empty() && lowerCase(app) != lowerCase(filter))
+            if (!filter.empty() && toLower(app) != toLower(filter))
                 return ToolResult("this broker only launches " + filter, true);
 
             std::vector<std::string> args;

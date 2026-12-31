@@ -21,11 +21,11 @@
 namespace vera {
 
 std::string toLower(const std::string& _string) {
-    std::string std = _string;
-    for (int i = 0; _string[i]; i++) {
-        std[i] = tolower(_string[i]);
-    }
-    return std;
+    std::string result = _string;
+    std::transform(result.begin(), result.end(), result.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return result;
 }
 
 std::string toUpper(const std::string& _string) {

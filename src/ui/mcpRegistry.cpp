@@ -1,4 +1,5 @@
 #include "vera/ui/mcpRegistry.h"
+#include "vera/ops/string.h"
 
 #include <cstdio>
 #include <cstring>
@@ -30,11 +31,6 @@
 namespace vera {
 
 namespace {
-
-std::string lowerCase(std::string _s) {
-    std::transform(_s.begin(), _s.end(), _s.begin(), [](unsigned char c){ return (char)std::tolower(c); });
-    return _s;
-}
 
 #if defined(VERA_MCP_SOCKETS)
 bool makeFolder(const std::string& _path) {
@@ -162,7 +158,7 @@ std::vector<McpInstance> listMcpInstances(const std::string& _app) {
     if (!dir)
         return rta;
 
-    std::string app = lowerCase(_app);
+    std::string app = toLower(_app);
     std::vector<std::string> files;
     while (struct dirent* e = readdir(dir)) {
         std::string name = e->d_name;
@@ -190,7 +186,7 @@ std::vector<McpInstance> listMcpInstances(const std::string& _app) {
             std::remove(inst.socket.c_str());
             continue;
         }
-        if (!app.empty() && lowerCase(inst.app) != app)
+        if (!app.empty() && toLower(inst.app) != app)
             continue;
         rta.push_back(inst);
     }
@@ -234,7 +230,7 @@ std::string launchMcpApp(const std::string& _app, const std::vector<std::string>
     nlohmann::json apps = listMcpApps();
     nlohmann::json entry;
     for (nlohmann::json::iterator it = apps.begin(); it != apps.end(); ++it)
-        if (lowerCase(it.key()) == lowerCase(_app))
+        if (toLower(it.key()) == toLower(_app))
             entry = it.value();
     if (!entry.is_object())
         return fail("unknown app '" + _app + "'. Apps are known once they ran with --mcp-listen (or --mcp-broker)");
