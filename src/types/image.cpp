@@ -1,6 +1,8 @@
 #include <iostream>
 #include <stdio.h>
 #include <cstring>
+#include <limits>
+#include <memory>
 
 #include "vera/types/image.h"
 #include "vera/ops/fs.h"
@@ -37,12 +39,25 @@ Image::~Image() {
 }
 
 bool Image::load(const std::string& _path, bool _flip) {
-     if (!urlExists(_path))
+    if (!urlExists(_path))
         return false;
 
-    m_path = _path;
-    
     std::string ext = getExt(_path);
+    int width = 0, height = 0, channels = 4;
+    std::vector<float> data;
+    auto copyPixels = [&](auto* pixels, float scale) {
+        std::unique_ptr<void, void(*)(void*)> storage(pixels, freePixels);
+        if (!pixels || width <= 0 || height <= 0 || channels <= 0)
+            return false;
+        const size_t limit = std::min(data.max_size(), size_t(std::numeric_limits<int>::max()));
+        if (size_t(width) > limit / size_t(height) / size_t(channels))
+            return false;
+        const size_t total = size_t(width) * size_t(height) * size_t(channels);
+        data.resize(total);
+        for (size_t i = 0; i < total; i++)
+            data[i] = float(pixels[i]) * scale;
+        return true;
+    };
     bool loaded = false;
 
     // BMP non-1bpp, non-RLE
@@ -53,16 +68,7 @@ bool Image::load(const std::string& _path, bool _flip) {
         ext == "jpg"    || ext == "JPG" ||
         ext == "jpeg"   || ext == "JPEG" ) {
 
-        unsigned char* pixels = loadPixels(_path, &m_width, &m_height, RGB_ALPHA, _flip);
-        m_channels = 4;
-        int total = m_width * m_height * m_channels;
-        if (total != m_data.size())
-            m_data.resize(total);
-        const float m = 1.f / 255.f;
-        for (int i = 0; i < total; i++)
-            setValue(i, float(pixels[i]) * m);
-        freePixels(pixels);
-        return true;
+        loaded = copyPixels(loadPixels(_path, &width, &height, RGB_ALPHA, _flip), 1.f / 255.f);
     }
 
     // PNG 1/2/4/8/16-bit-per-channel
@@ -73,44 +79,27 @@ bool Image::load(const std::string& _path, bool _flip) {
                 ext == "tga" || ext == "TGA") {
 #if defined(PLATFORM_RPI) || defined(__EMSCRIPTEN__)
         // If we are in a Raspberry Pi don't take the risk of loading a 16bit image
-        unsigned char* pixels = loadPixels(_path, &m_width, &m_height, RGB_ALPHA, _flip);
-        m_channels = 4;
-        int total = m_width * m_height * m_channels;
-        if (total != m_data.size())
-            m_data.resize(total);
-        const float m = 1.f / 255.f;
-        for (int i = 0; i < total; i++)
-            setValue(i, float(pixels[i]) * m);
-        freePixels(pixels);
-        return true;
+        loaded = copyPixels(loadPixels(_path, &width, &height, RGB_ALPHA, _flip), 1.f / 255.f);
 #else
-        uint16_t* pixels = loadPixels16(_path, &m_width, &m_height, RGB_ALPHA, _flip);
-        m_channels = 4;
-        int total = m_width * m_height * m_channels;
-        if (total != m_data.size())
-            m_data.resize(total);
-        const float m = 1.f / 65535.f;
-        for (int i = 0; i < total; i++)
-            setValue(i, float(pixels[i]) * m);
-        freePixels(pixels);
-        return true;
+        loaded = copyPixels(loadPixels16(_path, &width, &height, RGB_ALPHA, _flip), 1.f / 65535.f);
 #endif
     }
 
     // HDR (radiance rgbE format)
     else if (ext == "hdr" || ext == "HDR"||
              ext == "exr" || ext == "EXR" ) {
-        m_channels = 3;
-        float* pixels = loadPixelsFloat(_path, &m_width, &m_height, &m_channels, _flip);
-        int total = m_width * m_height * m_channels;
-        if (total != m_data.size())
-            m_data.resize(total);
-        std::memcpy(&m_data[0], pixels, total * sizeof(float));
-        freePixels(pixels);
-        return true;
+        channels = 3;
+        loaded = copyPixels(loadPixelsFloat(_path, &width, &height, &channels, _flip), 1.f);
     }
 
-    return false;
+    if (!loaded)
+        return false;
+    m_data.swap(data);
+    m_width = width;
+    m_height = height;
+    m_channels = channels;
+    m_path = _path;
+    return true;
 }
 
 bool Image::save(const std::string& _filepath, bool _vFlip) {

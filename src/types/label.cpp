@@ -130,6 +130,11 @@ void Label::updateVisibility(Camera* _cam, float margin) {
     if (_cam == nullptr)
         _cam = scene()->activeCamera;
 
+    if (_cam == nullptr) {
+        m_bVisible = false;
+        return;
+    }
+
     if (m_bbox) {
         m_screenBox = _cam->worldToScreen(*m_bbox, worldMatrixPtr());
         m_screenBox.min.x *= vera::getWindowWidth(); 
@@ -360,6 +365,13 @@ void Label::updateList(std::vector<Label*>& _labels, Camera* _cam, Font *_font) 
     // Get elements
     if (_cam == nullptr)
         _cam = scene()->activeCamera;
+
+    if (_cam == nullptr) {
+        for (Label* label : _labels)
+            if (label != nullptr)
+                label->m_bVisible = false;
+        return;
+    }
 
     if (_font == nullptr)
         _font = font();
